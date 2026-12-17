@@ -1,3 +1,4 @@
+use crate::engine::exec::HIDDEN;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -11,6 +12,8 @@ struct Inner {
     path: Option<PathBuf>,
     memory: String,
     callbacks: Vec<Callback>,
+    /// Secret values replaced by `<oculta>` in every line, for the file and the callbacks alike.
+    redactions: Vec<String>,
 }
 
 /// The install log: a 0600 file (or memory) plus live line callbacks.
@@ -32,24 +35,47 @@ impl Log {
             path: Some(path.to_path_buf()),
             memory: String::new(),
             callbacks: vec![],
+            redactions: vec![],
         }))
     }
 
     pub fn memory() -> Log {
-        Log::from(Inner { file: None, path: None, memory: String::new(), callbacks: vec![] })
+        Log::from(Inner { file: None, path: None, memory: String::new(), callbacks: vec![], redactions: vec![] })
     }
 
     pub fn memory_as(path: &Path) -> Log {
-        Log::from(Inner { file: None, path: Some(path.to_path_buf()), memory: String::new(), callbacks: vec![] })
+        Log::from(Inner {
+            file: None,
+            path: Some(path.to_path_buf()),
+            memory: String::new(),
+            callbacks: vec![],
+            redactions: vec![],
+        })
     }
 
     pub fn on_line(&self, f: impl Fn(&str) + Send + Sync + 'static) {
         self.0.lock().unwrap().callbacks.push(Box::new(f));
     }
 
+    /// From now on every line has these values replaced by `<oculta>` before it is written or shown (empty
+    /// values are ignored; longer ones go first so a secret containing another is hidden whole).
+    pub fn redact(&self, values: impl IntoIterator<Item = String>) {
+        let mut inner = self.0.lock().unwrap();
+        inner.redactions.extend(values.into_iter().filter(|v| !v.is_empty()));
+        inner.redactions.sort_by_key(|v| std::cmp::Reverse(v.len()));
+        inner.redactions.dedup();
+    }
+
     pub fn line(&self, text: &str) {
         let mut inner = self.0.lock().unwrap();
         for l in text.split('\n') {
+            let hidden;
+            let l = if inner.redactions.iter().any(|v| l.contains(v.as_str())) {
+                hidden = inner.redactions.iter().fold(l.to_string(), |acc, v| acc.replace(v.as_str(), HIDDEN));
+                hidden.as_str()
+            } else {
+                l
+            };
             if let Some(file) = inner.file.as_mut() {
                 let _ = writeln!(file, "{l}");
             } else {
@@ -107,6 +133,21 @@ mod tests {
         log.on_line(move |l| s.lock().unwrap().push(l.to_string()));
         log.line("a\nb");
         assert_eq!(*seen.lock().unwrap(), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn redacted_values_never_reach_the_file_or_the_callbacks() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("install.log");
+        let log = Log::create(&p).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let s = seen.clone();
+        log.on_line(move |l| s.lock().unwrap().push(l.to_string()));
+        log.redact(["hunter22".to_string(), String::new(), "hunter22x".to_string()]);
+        log.line("passwd: hunter22x and hunter22\nplain");
+        assert_eq!(*seen.lock().unwrap(), vec!["passwd: <oculta> and <oculta>", "plain"]);
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(!text.contains("hunter22") && text.contains("<oculta>"));
     }
 
     #[test]

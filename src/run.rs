@@ -1,24 +1,31 @@
 //! The event loop: probe the machine, build the [`App`], drive it until it ends, and turn its outcome into an exit.
 
 use crate::cli::Options;
-use crate::i18n::{self, Lang};
+use crate::engine::exec::{Cmd, Exec, RealExec, SimExec};
+use crate::engine::log::Log;
+use crate::engine::{self, Ctx, Facts, Progress, Secrets, Step};
+use crate::i18n::{self, Lang, Strings};
 use crate::mode::{self, Mode};
-use crate::plan::Plan;
-use crate::probe::{self, Runner, SystemRunner};
-use crate::ui::app::{App, Outcome};
+use crate::plan::validate::{Problem, validate_plan, validate_secrets};
+use crate::plan::{Plan, SecretsInput, StepId};
+use crate::probe::{self, Inventory, Runner, SystemRunner};
+use crate::ui::app::{App, Outcome, Screen};
 use ratatui::crossterm::event::{
     self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode, KeyEventKind, KeyModifiers,
 };
 use ratatui::crossterm::execute;
 use std::io::stdout;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const POLL: Duration = Duration::from_millis(100);
 const EXIT_PLAN: u8 = 2;
 const EXIT_PROBE: u8 = 1;
-const EXIT_NO_ENGINE: u8 = 3;
+pub const EXIT_INSTALL_FAILED: u8 = 4;
+/// Pause after each simulated command, so the install screen can be watched.
+const SIM_DELAY: Duration = Duration::from_millis(60);
 const EXIT_CTRL_C: u8 = 130;
 
 /// A failure before the screen starts: what to print and the exit code.
@@ -52,7 +59,148 @@ pub fn build_app(opts: &Options, mode: Mode, runner: &dyn Runner) -> Result<App,
     };
     let inv = probe::collect(&opts.root, &opts.flux_dir, runner)
         .map_err(|e| Failure { message: format!("cannot read this machine: {e}"), code: EXIT_PROBE })?;
-    Ok(App::new(inv, mode, lang, loaded, opts.export_plan.clone()))
+    let mut app = App::new(inv, mode, lang, loaded, opts.export_plan.clone());
+    app.allow_real_install = opts.experimental_install;
+    Ok(app)
+}
+
+/// Where install logs go: `/var/log/flux-iso` for real, else the user's state directory.
+pub fn log_dir(mode: Mode, env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+    if mode == Mode::Real {
+        return PathBuf::from("/var/log/flux-iso");
+    }
+    let set = |k: &str| env(k).filter(|v| !v.is_empty());
+    if let Some(state) = set("XDG_STATE_HOME") {
+        PathBuf::from(state).join("flux-iso")
+    } else if let Some(home) = set("HOME") {
+        PathBuf::from(home).join(".local/state/flux-iso")
+    } else {
+        std::env::temp_dir().join("flux-iso")
+    }
+}
+
+/// The engine's inputs, checked against the machine as it is now. The `Ctx` is built only here, with the fresh
+/// inventory, so the engine's preflight checks the plan too.
+pub fn prepare_install(
+    opts: &Options,
+    mode: Mode,
+    fresh: &Inventory,
+    plan: &Plan,
+    secrets: &SecretsInput,
+    facts: Facts,
+) -> Result<(Ctx, Secrets), Vec<Problem>> {
+    let mut problems = validate_plan(plan, fresh, &mode);
+    problems.extend(validate_secrets(plan, secrets));
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let ctx = Ctx::new(plan.clone(), fresh, absolute(&opts.flux_dir), absolute(&opts.firstboot_dir), facts);
+    Ok((ctx, Secrets::from_input(plan, secrets)))
+}
+
+/// What `start_install` needs from the outside world.
+pub struct Environment<'a> {
+    pub runner: &'a dyn Runner,
+    pub log_dir: PathBuf,
+    /// Pause after each simulated command.
+    pub delay: Duration,
+}
+
+fn unix_seconds() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// Probe the machine again, check the plan against it and start the engine on its own thread. When something is
+/// refused the app says why and nothing was touched; the receiver is returned only when the engine runs.
+pub fn start_install(
+    app: &mut App,
+    opts: &Options,
+    env: &Environment,
+    plan: Plan,
+    secrets: SecretsInput,
+) -> Option<Receiver<Progress>> {
+    let s = app.strings();
+    if app.mode == Mode::Real && !opts.experimental_install {
+        app.toast = Some(s.need_experimental.to_string());
+        return None;
+    }
+    // A disk may have been mounted (or unplugged) since the wizard looked: the engine wipes what it is told to.
+    let fresh = match probe::collect(&opts.root, &opts.flux_dir, env.runner) {
+        Ok(fresh) => fresh,
+        Err(_) => {
+            app.toast = Some(s.toast_machine_changed.to_string());
+            app.go(StepId::Summary);
+            return None;
+        }
+    };
+    let facts = Facts {
+        root: mode::current_euid() == 0,
+        live_iso: Path::new("/run/archiso").exists(),
+        uefi: fresh.uefi,
+        online: env.runner.online(),
+        path: std::env::var("PATH").unwrap_or_default(),
+    };
+    let (ctx, engine_secrets) = match prepare_install(opts, app.mode, &fresh, &plan, &secrets, facts) {
+        Ok(ready) => ready,
+        Err(_) => {
+            app.inv = fresh;
+            app.go(StepId::Summary);
+            app.toast = Some(s.toast_machine_changed.to_string());
+            return None;
+        }
+    };
+    let path = env.log_dir.join(format!("install-{}.log", unix_seconds()));
+    let log = match Log::create(&path) {
+        Ok(log) => log,
+        Err(e) => {
+            app.toast = Some(Strings::with_n(s.toast_log_failed, e));
+            return None;
+        }
+    };
+    // Whatever a command echoes, a secret never reaches the file or the screen.
+    log.redact(std::iter::once(secrets.password.clone()).chain(plan.encrypt.then(|| secrets.passphrase.clone())));
+    let exec: Box<dyn Exec> = if app.mode == Mode::Real {
+        Box::new(RealExec)
+    } else {
+        Box::new(SimExec::new(&opts.root).with_delay(env.delay))
+    };
+    app.inv = fresh;
+    // The engine has its own copy; asking again is how a retry gets them.
+    app.secrets = SecretsInput::default();
+    let rx = engine::spawn(ctx, engine_secrets, exec, log.clone());
+    app.begin_install(log.path());
+    Some(rx)
+}
+
+/// Retry: the plan stays, the secrets do not; the summary asks for them again before anything runs.
+pub fn retry(app: &mut App) {
+    app.secrets = SecretsInput::default();
+    app.confirm.typed.clear();
+    app.go(StepId::Summary);
+    app.toast = Some(app.strings().toast_retry_secrets.to_string());
+}
+
+/// Fold every pending engine event into the app. A sender that disappears before `Failed` or `Done` is a failure.
+pub fn drain_progress(rx: &mut Option<Receiver<Progress>>, app: &mut App) {
+    while let Some(r) = rx.as_ref() {
+        match r.try_recv() {
+            Ok(p) => {
+                let last = matches!(p, Progress::Failed(_) | Progress::Done(_));
+                app.on_progress(p);
+                if last {
+                    *rx = None;
+                }
+            }
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                *rx = None;
+                let step = app.install.current.unwrap_or(Step::Preflight);
+                let error = app.strings().engine_stopped.to_string();
+                app.on_progress(Progress::Failed(engine::Failure { step, error }));
+            }
+        }
+    }
 }
 
 /// Give the terminal back: no bracketed paste, no raw mode, no alternate screen, cursor shown.
@@ -68,8 +216,14 @@ enum End {
     Io(std::io::Error),
 }
 
-fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> End {
+fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App, opts: &Options) -> End {
+    let env =
+        Environment { runner: &SystemRunner, log_dir: log_dir(app.mode, &|k| std::env::var(k).ok()), delay: SIM_DELAY };
+    let mut rx: Option<Receiver<Progress>> = None;
+    let mut started = Instant::now();
     loop {
+        drain_progress(&mut rx, app);
+        app.tick(started.elapsed());
         if let Err(e) = terminal.draw(|f| app.draw(f)) {
             return End::Io(e);
         }
@@ -83,7 +237,15 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> End {
                 let ctrl_c = key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL);
                 match app.handle(key) {
                     Outcome::Continue => {}
-                    Outcome::Quit if ctrl_c => return End::CtrlC,
+                    // Leaving after a failure is always exit 4, Ctrl+C included.
+                    Outcome::Quit if is_interrupt(ctrl_c, app) => return End::CtrlC,
+                    Outcome::Install(plan, secrets) => {
+                        if let Some(r) = start_install(app, opts, &env, plan, secrets) {
+                            rx = Some(r);
+                            started = Instant::now();
+                        }
+                    }
+                    Outcome::Retry => retry(app),
                     other => return End::Done(Box::new(other)),
                 }
             }
@@ -113,11 +275,11 @@ pub fn run(opts: Options) -> ExitCode {
         previous(info);
     }));
     let _ = execute!(stdout(), EnableBracketedPaste);
-    let end = event_loop(&mut terminal, &mut app);
+    let end = event_loop(&mut terminal, &mut app, &opts);
     restore_terminal();
 
     match end {
-        End::Done(outcome) => finish(*outcome, &opts),
+        End::Done(outcome) => finish(*outcome, &opts, &app),
         End::CtrlC => ExitCode::from(EXIT_CTRL_C),
         End::Io(e) => {
             eprintln!("flux-iso: terminal error: {e}");
@@ -126,10 +288,22 @@ pub fn run(opts: Options) -> ExitCode {
     }
 }
 
+/// Whether a quit is the Ctrl+C exit. After a failure it is not: leaving then is always [`quit_code`].
+pub fn is_interrupt(ctrl_c: bool, app: &App) -> bool {
+    ctrl_c && app.screen != Screen::Failed
+}
+
+/// The exit code of a normal quit: 4 when the install had failed, else 0.
+pub fn quit_code(app: &App) -> u8 {
+    if app.screen == Screen::Failed { EXIT_INSTALL_FAILED } else { 0 }
+}
+
 /// What to print and which code to exit with once the screen is gone.
-fn finish(outcome: Outcome, opts: &Options) -> ExitCode {
+fn finish(outcome: Outcome, opts: &Options, app: &App) -> ExitCode {
     match outcome {
-        Outcome::Quit | Outcome::Continue | Outcome::Retry | Outcome::Reboot => ExitCode::SUCCESS,
+        Outcome::Quit => ExitCode::from(quit_code(app)),
+        Outcome::Continue | Outcome::Retry | Outcome::Install(..) => ExitCode::SUCCESS,
+        Outcome::Reboot => reboot(app),
         Outcome::Export(plan) => {
             let Some(path) = &opts.export_plan else { return ExitCode::SUCCESS };
             match plan.save(path) {
@@ -143,9 +317,20 @@ fn finish(outcome: Outcome, opts: &Options) -> ExitCode {
                 }
             }
         }
-        Outcome::Install(..) => {
-            eprintln!("flux-iso: the installation engine is not built yet (plan 3)");
-            ExitCode::from(EXIT_NO_ENGINE)
+    }
+}
+
+/// Real: restart the machine. Simulation: say so.
+fn reboot(app: &App) -> ExitCode {
+    if app.mode != Mode::Real {
+        println!("{}", app.strings().sim_reboot);
+        return ExitCode::SUCCESS;
+    }
+    match RealExec.run(&Cmd::new("systemctl", &["reboot"]), &Log::memory()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("flux-iso: {e}");
+            ExitCode::from(1)
         }
     }
 }
@@ -153,6 +338,20 @@ fn finish(outcome: Outcome, opts: &Options) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_dir_follows_the_mode_and_the_environment() {
+        let sim = Mode::Simulation(mode::SimReason::DryRunFlag);
+        let none = |_: &str| None;
+        let state = |k: &str| (k == "XDG_STATE_HOME").then(|| "/s".to_string());
+        let both = |k: &str| Some(if k == "HOME" { "/h" } else { "/s" }.to_string());
+        let home = |k: &str| (k == "HOME").then(|| "/h".to_string());
+        assert_eq!(log_dir(Mode::Real, &state), PathBuf::from("/var/log/flux-iso"));
+        assert_eq!(log_dir(sim, &state), PathBuf::from("/s/flux-iso"));
+        assert_eq!(log_dir(sim, &both), PathBuf::from("/s/flux-iso"));
+        assert_eq!(log_dir(sim, &home), PathBuf::from("/h/.local/state/flux-iso"));
+        assert_eq!(log_dir(sim, &none), std::env::temp_dir().join("flux-iso"));
+    }
 
     #[test]
     fn language_flag_wins_then_the_environment() {

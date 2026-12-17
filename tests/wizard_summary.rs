@@ -415,3 +415,39 @@ fn enter_on_the_gpu_row_stays_on_the_summary() {
     assert_eq!(a.screen, Screen::Step(StepId::Summary));
     assert!(!a.return_to_summary);
 }
+
+fn real_ready(allow: bool) -> App {
+    let mut a = loaded(flux_plan(), Mode::Real, None);
+    a.allow_real_install = allow;
+    a.secrets.password = "hunter22".into();
+    a.secrets.password_again = "hunter22".into();
+    a.secrets.passphrase = "correct horse".into();
+    a.secrets.passphrase_again = "correct horse".into();
+    a
+}
+
+fn flux_plan() -> Plan {
+    let mut p = plan(&fixture_inventory());
+    p.encrypt = true;
+    p
+}
+
+#[test]
+fn a_real_install_without_the_experimental_flag_is_blocked_and_says_why() {
+    let mut a = real_ready(false);
+    let out = render(&mut a);
+    assert!(out.contains("--experimental-install"), "{out}");
+    let outcome = press(&mut a, "tab enter");
+    assert!(matches!(outcome, Outcome::Continue));
+    assert_eq!(a.screen, Screen::Step(StepId::Summary));
+    assert!(a.toast.is_some());
+}
+
+#[test]
+fn a_real_install_with_the_experimental_flag_goes_on_to_the_confirmation() {
+    let mut a = real_ready(true);
+    let out = render(&mut a);
+    assert!(!out.contains("--experimental-install"), "{out}");
+    press(&mut a, "tab enter");
+    assert_eq!(a.screen, Screen::ConfirmErase);
+}

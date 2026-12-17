@@ -3,6 +3,7 @@
 use super::disk::{reason, title};
 use super::{text, wrap};
 use crate::i18n::Strings;
+use crate::mode::Mode;
 use crate::plan::validate::{Problem, passphrase_problems, password_problems, validate_plan};
 use crate::plan::{DiskId, Distro, Plan, StepId};
 use crate::probe::disks::{Availability, Disk};
@@ -49,7 +50,12 @@ pub fn problems(app: &App) -> Vec<Problem> {
 
 /// Install or export is allowed: nothing is missing and nothing is wrong.
 pub fn ready(app: &App) -> bool {
-    app.draft.missing().is_empty() && problems(app).is_empty()
+    app.draft.missing().is_empty() && problems(app).is_empty() && !blocked_real(app)
+}
+
+/// A real install without `--experimental-install`.
+fn blocked_real(app: &App) -> bool {
+    app.mode == Mode::Real && !app.allow_real_install
 }
 
 fn disk<'a>(app: &'a App, id: &DiskId) -> Option<&'a Disk> {
@@ -333,7 +339,8 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings)
         }
     }
     // The buttons sit under the rows when they fit, else at the bottom of the screen.
-    let buttons_y = (top + lines.len() as u16 + 1).min(bottom);
+    let warn = if blocked_real(app) { wrap(s.need_experimental, w.saturating_sub(2)) } else { Vec::new() };
+    let buttons_y = (top + lines.len() as u16 + 1 + warn.len() as u16).min(bottom);
     let cursor = app.summary.cursor.min(rows.len() - 1);
     let first_of = lines.iter().position(|l| l.row == cursor).unwrap_or(0);
     let last_of = lines.iter().rposition(|l| l.row == cursor).unwrap_or(0);
@@ -360,6 +367,10 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings)
         text(buf, area, area.x + area.width - 1, top + region as u16 - 1, 1, "↓", theme.fg(DIM));
     }
 
+    for (n, part) in warn.iter().enumerate() {
+        let y = (buttons_y as usize).saturating_sub(warn.len() - n) as u16;
+        text(buf, area, area.x + 2, y, w.saturating_sub(2), part, theme.fg(WARN));
+    }
     draw_buttons(app, area, buttons_y, buf, theme, s);
 }
 

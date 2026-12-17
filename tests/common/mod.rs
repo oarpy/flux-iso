@@ -27,13 +27,13 @@ impl Runner for FakeRunner {
 pub mod keys;
 pub mod render;
 
-/// The inventory of `tests/fixtures` (three disks, UEFI, online, x86-64-v3, es_AR / la-latin1).
-pub fn fixture_inventory() -> flux_iso::probe::Inventory {
+/// The fake machine of `tests/fixtures`, with `lsblk` output of the caller's choosing.
+pub fn fixture_runner(lsblk_json: &str) -> FakeRunner {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let root = dir.join("root");
     let lsblk = format!("lsblk {}", flux_iso::probe::disks::LSBLK_ARGS.join(" "));
     let outputs = HashMap::from([
-        (lsblk, include_str!("../fixtures/lsblk-two-disks-usb.json").to_string()),
+        (lsblk, lsblk_json.to_string()),
         (
             format!("{}/lib/ld-linux-x86-64.so.2 --help", root.display()),
             include_str!("../fixtures/ldso-v3.txt").to_string(),
@@ -41,7 +41,15 @@ pub fn fixture_inventory() -> flux_iso::probe::Inventory {
         ("lspci -mm".to_string(), include_str!("../fixtures/lspci-mm.txt").to_string()),
         ("lspci -nn".to_string(), include_str!("../fixtures/lspci-nn-hybrid.txt").to_string()),
     ]);
-    flux_iso::probe::collect(&root, &dir.join("flux"), &FakeRunner { outputs, online: true }).unwrap()
+    FakeRunner { outputs, online: true }
+}
+
+pub const LSBLK_TWO_DISKS: &str = include_str!("../fixtures/lsblk-two-disks-usb.json");
+
+/// The inventory of `tests/fixtures` (three disks, UEFI, online, x86-64-v3, es_AR / la-latin1).
+pub fn fixture_inventory() -> flux_iso::probe::Inventory {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    flux_iso::probe::collect(&dir.join("root"), &dir.join("flux"), &fixture_runner(LSBLK_TWO_DISKS)).unwrap()
 }
 
 /// CachyOS, `es_AR.UTF-8` / `la-latin1`, Buenos Aires, the NVMe as system disk and the SATA disk for `/home`,
