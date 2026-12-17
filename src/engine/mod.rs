@@ -1,2 +1,232 @@
 pub mod exec;
+pub mod job;
+pub mod layout;
 pub mod log;
+pub mod steps;
+
+use crate::engine::exec::{Exec, Secret};
+use crate::engine::job::Job;
+use crate::engine::log::Log;
+use crate::plan::{Plan, SecretsInput};
+use crate::probe::Inventory;
+use crate::probe::gpu::{NvidiaSetup, nvidia_setup};
+use crate::probe::system::{CpuLevel, CpuVendor};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+
+pub const TARGET: &str = "/mnt";
+pub const LUKS_ROOT: &str = "flux-root";
+pub const LUKS_HOME: &str = "flux-home";
+pub const CRYPTTAB_HOME: &str = "home";
+pub const HOME_KEYFILE: &str = "/etc/cryptsetup-keys.d/home.key";
+pub const ESP_MIB: u64 = 1024;
+pub const BTRFS_OPTS: &str = "noatime,compress=zstd";
+pub const INSTALLED_LOG: &str = "/var/log/flux-iso/install.log";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Preflight,
+    Partition,
+    Encrypt,
+    Format,
+    Mount,
+    Repositories,
+    Packages,
+    Fstab,
+    System,
+    Users,
+    Bootloader,
+    Keyboard,
+    Flux,
+    Finalize,
+}
+
+impl Step {
+    pub const ALL: [Step; 14] = [
+        Step::Preflight,
+        Step::Partition,
+        Step::Encrypt,
+        Step::Format,
+        Step::Mount,
+        Step::Repositories,
+        Step::Packages,
+        Step::Fstab,
+        Step::System,
+        Step::Users,
+        Step::Bootloader,
+        Step::Keyboard,
+        Step::Flux,
+        Step::Finalize,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Step::Preflight => "preflight",
+            Step::Partition => "partition",
+            Step::Encrypt => "encrypt",
+            Step::Format => "format",
+            Step::Mount => "mount",
+            Step::Repositories => "repositories",
+            Step::Packages => "packages",
+            Step::Fstab => "fstab",
+            Step::System => "system",
+            Step::Users => "users",
+            Step::Bootloader => "bootloader",
+            Step::Keyboard => "keyboard",
+            Step::Flux => "flux",
+            Step::Finalize => "finalize",
+        }
+    }
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// Relative duration, for the progress bar.
+    pub fn weight(self) -> u32 {
+        match self {
+            Step::Packages => 6,
+            Step::Repositories => 2,
+            _ => 1,
+        }
+    }
+}
+
+/// What the live system looks like, probed once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Facts {
+    pub root: bool,
+    pub live_iso: bool,
+    pub uefi: bool,
+    pub online: bool,
+    /// The `PATH` used to look for the required commands.
+    pub path: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Ctx {
+    pub plan: Plan,
+    pub cpu_level: CpuLevel,
+    pub cpu_vendor: CpuVendor,
+    pub nvidia: NvidiaSetup,
+    pub flux_dir: PathBuf,
+    pub firstboot_dir: PathBuf,
+    pub facts: Facts,
+}
+
+impl Ctx {
+    pub fn new(plan: Plan, inv: &Inventory, flux_dir: PathBuf, firstboot_dir: PathBuf, facts: Facts) -> Ctx {
+        let nvidia = nvidia_setup(plan.distro, &inv.nvidia);
+        Ctx { plan, cpu_level: inv.cpu_level, cpu_vendor: inv.cpu_vendor, nvidia, flux_dir, firstboot_dir, facts }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Secrets {
+    pub password: Secret,
+    pub passphrase: Option<Secret>,
+}
+
+impl Secrets {
+    pub fn from_input(plan: &Plan, s: &SecretsInput) -> Secrets {
+        Secrets {
+            password: Secret::new(s.password.clone()),
+            passphrase: plan.encrypt.then(|| Secret::new(s.passphrase.clone())),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    pub step: Step,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Progress {
+    Started(Step),
+    Line(String),
+    Finished(Step, Duration),
+    Failed(Failure),
+    Done(Duration),
+}
+
+fn send(tx: Option<&Sender<Progress>>, p: Progress) {
+    if let Some(tx) = tx {
+        let _ = tx.send(p);
+    }
+}
+
+/// Unmounts the target and closes the LUKS volumes (`/home` first); errors are only logged.
+fn cleanup(job: &mut Job) {
+    job.note("Cleaning up after the failure.");
+    let sim = job.sim();
+    if (sim || job.read("/proc/mounts").is_some_and(|m| m.contains(&format!(" {TARGET} "))))
+        && let Err(e) = job.run("umount", &["-R", TARGET])
+    {
+        job.note(&format!("cleanup: {}", e.0));
+    }
+    for name in [LUKS_HOME, LUKS_ROOT] {
+        if (sim || job.exists(&format!("/dev/mapper/{name}")))
+            && let Err(e) = job.run("cryptsetup", &["close", name])
+        {
+            job.note(&format!("cleanup: {}", e.0));
+        }
+    }
+}
+
+pub fn run(
+    ctx: &Ctx,
+    secrets: &Secrets,
+    exec: &mut dyn Exec,
+    log: &Log,
+    tx: Option<&Sender<Progress>>,
+) -> Result<(), Failure> {
+    let total = Instant::now();
+    let mut job = Job { ctx, secrets, exec, log, erased_partuuids: vec![] };
+    for step in Step::ALL {
+        log.line(&format!("== [{}/{}] {} ==", step.index() + 1, Step::ALL.len(), step.id()));
+        send(tx, Progress::Started(step));
+        let started = Instant::now();
+        match steps::step_fn(step)(&mut job) {
+            Ok(()) => send(tx, Progress::Finished(step, started.elapsed())),
+            Err(e) => {
+                log.line(&format!("Step {} failed: {}", step.id(), e.0));
+                cleanup(&mut job);
+                let failure = Failure { step, error: e.0 };
+                send(tx, Progress::Failed(failure.clone()));
+                return Err(failure);
+            }
+        }
+    }
+    send(tx, Progress::Done(total.elapsed()));
+    Ok(())
+}
+
+/// Runs the engine on its own thread, reporting through the returned channel.
+pub fn spawn(ctx: Ctx, secrets: Secrets, mut exec: Box<dyn Exec>, log: Log) -> Receiver<Progress> {
+    let (tx, rx) = channel();
+    let line_tx = tx.clone();
+    log.on_line(move |l| {
+        let _ = line_tx.send(Progress::Line(l.to_string()));
+    });
+    std::thread::spawn(move || {
+        let _ = run(&ctx, &secrets, exec.as_mut(), &log, Some(&tx));
+    });
+    rx
+}
+
+/// The pure "what would this plan do" layer: the engine over a `SimExec`, returning its transcript.
+pub fn simulate(
+    ctx: &Ctx,
+    secrets: &Secrets,
+    sim_root: &Path,
+    outputs: HashMap<String, String>,
+) -> (Result<(), Failure>, String) {
+    let mut exec = exec::SimExec::new(sim_root).with_outputs(outputs);
+    let log = Log::memory_as(Path::new(INSTALLED_LOG));
+    let result = run(ctx, secrets, &mut exec, &log, None);
+    (result, exec.transcript())
+}

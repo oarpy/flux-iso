@@ -8,7 +8,7 @@ use std::io::{self, Write};
 use std::path::Path;
 
 macro_rules! choice_enum {
-    ($name:ident { $($var:ident => $label:expr),+ $(,)? }) => {
+    ($name:ident { $($var:ident => $label:expr, $id:expr);+ $(;)? }) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
         #[serde(rename_all = "kebab-case")]
         pub enum $name { $($var),+ }
@@ -19,19 +19,24 @@ macro_rules! choice_enum {
             pub fn label(&self) -> &'static str {
                 match self { $(Self::$var => $label),+ }
             }
+
+            /// The serde string of the variant: what files, entries and logs carry.
+            pub fn id(&self) -> &'static str {
+                match self { $(Self::$var => $id),+ }
+            }
         }
     };
 }
 
-choice_enum!(Distro { Arch => "Arch Linux", Cachyos => "CachyOS" });
-choice_enum!(Filesystem { Btrfs => "Btrfs", Ext4 => "ext4" });
-choice_enum!(Bootloader { SystemdBoot => "systemd-boot", Grub => "GRUB" });
+choice_enum!(Distro { Arch => "Arch Linux", "arch"; Cachyos => "CachyOS", "cachyos" });
+choice_enum!(Filesystem { Btrfs => "Btrfs", "btrfs"; Ext4 => "ext4", "ext4" });
+choice_enum!(Bootloader { SystemdBoot => "systemd-boot", "systemd-boot"; Grub => "GRUB", "grub" });
 choice_enum!(Compositor {
-    Hyprland => "Hyprland",
-    Niri => "Niri",
-    Sway => "Sway",
-    Mango => "Mango",
-    Umbriel => "Umbriel",
+    Hyprland => "Hyprland", "hyprland";
+    Niri => "Niri", "niri";
+    Sway => "Sway", "sway";
+    Mango => "Mango", "mango";
+    Umbriel => "Umbriel", "umbriel";
 });
 
 /// Stable link path of a disk (e.g. `/dev/disk/by-id/...`).
@@ -280,6 +285,19 @@ impl fmt::Debug for SecretsInput {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn id_is_the_serde_string() {
+        fn check<T: Serialize + Copy>(all: &[T], id: impl Fn(&T) -> &'static str) {
+            for v in all {
+                assert_eq!(serde_json::to_value(v).unwrap(), serde_json::Value::String(id(v).into()));
+            }
+        }
+        check(&Distro::ALL, Distro::id);
+        check(&Filesystem::ALL, Filesystem::id);
+        check(&Bootloader::ALL, Bootloader::id);
+        check(&Compositor::ALL, Compositor::id);
+    }
 
     fn full_plan() -> Plan {
         Plan {
