@@ -1,0 +1,214 @@
+---
+source: tests/engine_golden.rs
+expression: cachyos_luks()
+---
+$ timedatectl set-ntp true
+? lsblk -nro PARTUUID /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T
+$ wipefs --all --force /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T
+$ sgdisk --zap-all /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T
+$ sgdisk --new=1:0:+1024M --typecode=1:ef00 --change-name=1:EFI --new=2:0:0 --typecode=2:8309 --change-name=2:root /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T
+$ partprobe /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T
+$ udevadm settle
+? lsblk -nro PARTUUID /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1
+$ wipefs --all --force /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1
+$ sgdisk --zap-all /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1
+$ sgdisk --new=1:0:0 --typecode=1:8309 --change-name=1:home /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1
+$ partprobe /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1
+$ udevadm settle
+$ cryptsetup luksFormat --type luks2 --batch-mode --key-file=- /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T-part2 < <oculta>
+$ cryptsetup open --key-file=- /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T-part2 flux-root < <oculta>
+$ cryptsetup luksFormat --type luks2 --batch-mode --key-file=- /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1-part1 < <oculta>
+$ cryptsetup open --key-file=- /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1-part1 flux-home < <oculta>
+$ mkfs.fat -F 32 -n EFI /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T-part1
+$ mkfs.btrfs -f -L root /dev/mapper/flux-root
+$ mkfs.btrfs -f -L home /dev/mapper/flux-home
+$ mount /dev/mapper/flux-root /mnt
+$ btrfs subvolume create /mnt/@
+$ btrfs subvolume create /mnt/@log
+$ btrfs subvolume create /mnt/@pkg
+$ btrfs subvolume create /mnt/@snapshots
+$ umount /mnt
+$ mount --mkdir -o subvol=@,noatime,compress=zstd /dev/mapper/flux-root /mnt
+$ mount --mkdir -o subvol=@log,noatime,compress=zstd /dev/mapper/flux-root /mnt/var/log
+$ mount --mkdir -o subvol=@pkg,noatime,compress=zstd /dev/mapper/flux-root /mnt/var/cache/pacman/pkg
+$ mount --mkdir -o subvol=@snapshots,noatime,compress=zstd /dev/mapper/flux-root /mnt/.snapshots
+$ mount --mkdir -o fmask=0077,dmask=0077 /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T-part1 /mnt/boot
+$ mount --mkdir -o noatime,compress=zstd /dev/mapper/flux-home /mnt/home
+$ pacman-key --recv-keys F3B607488DB35A47 --keyserver keyserver.ubuntu.com
+$ pacman-key --lsign-key F3B607488DB35A47
+> /etc/pacman.conf (0644)
+    | #
+    | # /etc/pacman.conf
+    | #
+    | 
+    | [options]
+    | HoldPkg     = pacman glibc
+    | Architecture = auto
+    | SigLevel    = Required DatabaseOptional
+    | LocalFileSigLevel = Optional
+    | 
+    | # BEGIN flux-iso repositories
+    | [cachyos]
+    | Server = https://mirror.cachyos.org/repo/$arch/$repo
+    | # END flux-iso repositories
+    | 
+    | [core]
+    | Include = /etc/pacman.d/mirrorlist
+    | 
+    | [extra]
+    | Include = /etc/pacman.d/mirrorlist
+$ pacman -Sy --noconfirm --needed cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist
+> /etc/pacman.conf (0644)
+    | #
+    | # /etc/pacman.conf
+    | #
+    | 
+    | [options]
+    | HoldPkg     = pacman glibc
+    | Architecture = x86_64 x86_64_v3
+    | SigLevel    = Required DatabaseOptional
+    | LocalFileSigLevel = Optional
+    | 
+    | # BEGIN flux-iso repositories
+    | [cachyos-v3]
+    | Include = /etc/pacman.d/cachyos-v3-mirrorlist
+    | 
+    | [cachyos-core-v3]
+    | Include = /etc/pacman.d/cachyos-v3-mirrorlist
+    | 
+    | [cachyos-extra-v3]
+    | Include = /etc/pacman.d/cachyos-v3-mirrorlist
+    | 
+    | [cachyos]
+    | Include = /etc/pacman.d/cachyos-mirrorlist
+    | # END flux-iso repositories
+    | 
+    | [core]
+    | Include = /etc/pacman.d/mirrorlist
+    | 
+    | [extra]
+    | Include = /etc/pacman.d/mirrorlist
+$ pacman -Sy
+$ pacstrap /mnt base linux-cachyos linux-firmware sudo networkmanager nano man-db cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist cachyos-settings dosfstools btrfs-progs grub efibootmgr amd-ucode chwd hyprland sddm cage foot git ttf-iosevka-nerd
+> /mnt/etc/pacman.conf (0644)
+    | #
+    | # /etc/pacman.conf
+    | #
+    | 
+    | [options]
+    | HoldPkg     = pacman glibc
+    | Architecture = x86_64 x86_64_v3
+    | SigLevel    = Required DatabaseOptional
+    | LocalFileSigLevel = Optional
+    | 
+    | # BEGIN flux-iso repositories
+    | [cachyos-v3]
+    | Include = /etc/pacman.d/cachyos-v3-mirrorlist
+    | 
+    | [cachyos-core-v3]
+    | Include = /etc/pacman.d/cachyos-v3-mirrorlist
+    | 
+    | [cachyos-extra-v3]
+    | Include = /etc/pacman.d/cachyos-v3-mirrorlist
+    | 
+    | [cachyos]
+    | Include = /etc/pacman.d/cachyos-mirrorlist
+    | # END flux-iso repositories
+    | 
+    | [core]
+    | Include = /etc/pacman.d/mirrorlist
+    | 
+    | [extra]
+    | Include = /etc/pacman.d/mirrorlist
+$ arch-chroot /mnt pacman-key --populate archlinux cachyos
+$ arch-chroot /mnt chwd -a
+? genfstab -U /mnt
+> /mnt/etc/fstab (0644)
+    | # simulated: genfstab -U /mnt
+$ arch-chroot /mnt ln -sf /usr/share/zoneinfo/America/Argentina/Buenos_Aires /etc/localtime
+$ arch-chroot /mnt hwclock --systohc
+> /mnt/etc/locale.gen (0644)
+    | es_AR.UTF-8 UTF-8
+    | en_US.UTF-8 UTF-8
+$ arch-chroot /mnt locale-gen
+> /mnt/etc/locale.conf (0644)
+    | LANG=es_AR.UTF-8
+> /mnt/etc/vconsole.conf (0644)
+    | KEYMAP=la-latin1
+> /mnt/etc/hostname (0644)
+    | flux-pc
+> /mnt/etc/hosts (0644)
+    | 127.0.0.1 localhost
+    | ::1 localhost
+    | 127.0.1.1 flux-pc.localdomain flux-pc
+> /mnt/etc/mkinitcpio.conf.d/flux-iso.conf (0644)
+    | HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck)
+$ arch-chroot /mnt mkinitcpio -P
+$ install -d -m 0700 /mnt/etc/cryptsetup-keys.d
+$ install -m 0400 /dev/null /mnt/etc/cryptsetup-keys.d/home.key
+$ dd if=/dev/urandom of=/mnt/etc/cryptsetup-keys.d/home.key bs=64 count=1 iflag=fullblock conv=notrunc status=none
+$ cryptsetup luksAddKey --key-file=- /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1-part1 /mnt/etc/cryptsetup-keys.d/home.key < <oculta>
+? blkid -s UUID -o value /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1-part1
+> /mnt/etc/crypttab (0600)
+    | home UUID=SIMULATED-UUID-ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1-part1 /etc/cryptsetup-keys.d/home.key luks
+$ arch-chroot /mnt systemctl enable NetworkManager.service fstrim.timer
+$ arch-chroot /mnt useradd -m -G wheel -s /bin/bash adrao
+$ arch-chroot /mnt chpasswd < <oculta>
+$ arch-chroot /mnt passwd -l root
+> /mnt/etc/sudoers.d/10-wheel.tmp (0440)
+    | %wheel ALL=(ALL:ALL) ALL
+$ arch-chroot /mnt visudo -cf /etc/sudoers.d/10-wheel.tmp
+> /mnt/etc/sudoers.d/10-wheel (0440)
+    | %wheel ALL=(ALL:ALL) ALL
+$ arch-chroot /mnt visudo -cf /etc/sudoers.d/10-wheel
+$ arch-chroot /mnt rm -f /etc/sudoers.d/10-wheel.tmp
+? efibootmgr -v
+? blkid -s UUID -o value /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T-part2
+$ arch-chroot /mnt grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=GRUB --no-nvram
+$ efibootmgr --create --disk /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T --part 1 --label CachyOS --loader '\EFI\GRUB\grubx64.efi'
+$ arch-chroot /mnt sed -i -e 's|^GRUB_CMDLINE_LINUX=.*|GRUB_CMDLINE_LINUX="rd.luks.name=SIMULATED-UUID-nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T-part2=flux-root"|' /etc/default/grub
+$ arch-chroot /mnt grub-mkconfig -o /boot/grub/grub.cfg
+> /mnt/etc/X11/xorg.conf.d/00-keyboard.conf (0644)
+    | # Keyboard layout chosen in flux-iso, in the format systemd-localed writes.
+    | # Change it with: localectl set-x11-keymap <layout>
+    | Section "InputClass"
+    |         Identifier "system-keyboard"
+    |         MatchIsKeyboard "on"
+    |         Option "XkbLayout" "latam"
+    |         Option "XkbModel" "pc105"
+    |         Option "XkbOptions" "terminate:ctrl_alt_bksp"
+    | EndSection
+$ arch-chroot /mnt install -d -o adrao -g adrao -m 0755 /home/adrao/.cache
+$ cp -a /usr/share/flux-iso/flux /mnt/home/adrao/.cache/flux-installer
+$ arch-chroot /mnt chown -R adrao:adrao /home/adrao/.cache/flux-installer
+$ install -D -m 0755 /usr/share/flux-iso/firstboot/flux-firstboot /mnt/usr/local/bin/flux-firstboot
+$ install -D -m 0644 /usr/share/flux-iso/firstboot/flux-firstboot.service /mnt/etc/systemd/system/flux-firstboot.service
+> /mnt/etc/flux-iso/firstboot.env (0644)
+    | FLUX_USER=adrao
+    | FLUX_COMPOSITORS=hyprland
+    | FLUX_OPTIONAL_PKGS="zen-browser-bin glab"
+$ arch-chroot /mnt systemctl enable flux-firstboot.service
+? iw dev
+> /mnt/etc/NetworkManager/system-connections/HomeNet.nmconnection (0600)
+    | [connection]
+    | id=HomeNet
+    | type=wifi
+    | autoconnect=true
+    | 
+    | [wifi]
+    | mode=infrastructure
+    | ssid=HomeNet
+    | 
+    | [wifi-security]
+    | key-mgmt=wpa-psk
+    | psk=<oculta>
+    | 
+    | [ipv4]
+    | method=auto
+    | 
+    | [ipv6]
+    | method=auto
+$ install -D -m 0600 /var/log/flux-iso/install.log /mnt/var/log/flux-iso/install.log
+$ umount -R /mnt
+$ cryptsetup close flux-home
+$ cryptsetup close flux-root
