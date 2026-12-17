@@ -149,5 +149,14 @@ PATH="$stub:$PATH" bash "$build" --releng "$fix/releng" --binary "$tmp/flux-iso"
   --flux-src "$fx" --flux-commit "$second" --work "$tmp/work-mk" --out "$tmp/out-mk" >/dev/null 2>&1 || true
 assert_eq "mkarchiso state cleaned" clean "$(cat "$tmp/mk-saw" 2>/dev/null || echo none)"
 
+# Under sudo, the ISO, its checksum and the out dir go back to the invoking user.
+printf '#!/bin/sh\necho "$*" >>"%s/chown-calls"\n' "$tmp" >"$stub/chown"; chmod +x "$stub/chown"
+rm -rf "$tmp/out-mk"
+SUDO_UID=4242 SUDO_GID=4343 PATH="$stub:$PATH" bash "$build" --releng "$fix/releng" --binary "$tmp/flux-iso" --firstboot "$tmp/firstboot" \
+  --flux-src "$fx" --flux-commit "$second" --work "$tmp/work-mk" --out "$tmp/out-mk" >/dev/null 2>&1 || true
+calls="$(cat "$tmp/chown-calls" 2>/dev/null || true)"
+assert_contains "chown to sudo user" "4242:4343 $tmp/out-mk $tmp/out-mk/x.iso $tmp/out-mk/x.iso.sha256" "$calls"
+assert_eq "chown not recursive" 0 "$(grep -c -- -R <<<"$calls" || true)"
+
 echo "build_test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

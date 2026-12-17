@@ -82,6 +82,11 @@ command -v "$QEMU_BIN" >/dev/null || { echo "$QEMU_BIN not found on PATH" >&2; e
 [ -f "$OVMF_VARS" ] || { echo "OVMF vars file not found: $OVMF_VARS" >&2; exit 1; }
 command -v socat >/dev/null || { echo "socat is required" >&2; exit 1; }
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
+if ! mkdir -p "$OUT" 2>/dev/null || [ ! -w "$OUT" ]; then
+  echo "cannot write to $OUT (iso/out is owned by root after an older sudo build.sh?)" >&2
+  echo "fix: sudo chown -R \"\$USER:\" \"$(dirname "$OUT")\"  or set FLUX_QEMU_OUT to a writable dir" >&2
+  exit 1
+fi
 [ -w "$KVM_DEV" ] || echo "WARNING: $KVM_DEV is not writable, using TCG (slow); consider a larger --timeout" >&2
 
 host_online() {

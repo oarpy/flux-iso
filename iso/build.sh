@@ -154,4 +154,9 @@ mkarchiso -v -w "$work/mkarchiso" -o "$out" "$profile"
 iso="$(ls -t "$out"/*.iso 2>/dev/null | head -n1 || true)"
 [ -n "$iso" ] || die "mkarchiso produced no ISO in $out"
 (cd "$out" && sha256sum "$(basename "$iso")" >"$(basename "$iso").sha256")
+# Run under sudo: hand the result back to the invoking user, so test-qemu.sh
+# (run without sudo) can write its work dirs under out/.
+if [ -n "${SUDO_UID:-}" ]; then
+  chown "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$out" "$iso" "$iso.sha256"
+fi
 echo "$iso"
