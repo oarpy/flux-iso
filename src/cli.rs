@@ -1,0 +1,140 @@
+//! The command line: hand-written, no parser crate.
+
+use std::path::PathBuf;
+
+pub const USAGE: &str = "\
+Usage: flux-iso [OPTIONS]
+
+Installs Arch/CachyOS with the Flux desktop shell.
+
+Options:
+  --dry-run               Never change the system, even as root on the live ISO
+  --plan FILE             Load an install plan (JSON) and start at the summary
+  --export-plan FILE      Write the finished plan to FILE instead of installing
+  --lang LANG             Interface language: en or es
+  --experimental-install  Allow the install engine to run
+  --flux-dir DIR          Where the Flux payload lives (default /usr/share/flux-iso/flux)
+  --root DIR              Read the machine from under DIR (default /; for development)
+  -h, --help              Show this help
+  -V, --version           Show the version";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Options {
+    pub dry_run: bool,
+    pub plan: Option<PathBuf>,
+    pub export_plan: Option<PathBuf>,
+    pub lang: Option<String>,
+    pub experimental_install: bool,
+    pub flux_dir: PathBuf,
+    pub root: PathBuf,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            dry_run: false,
+            plan: None,
+            export_plan: None,
+            lang: None,
+            experimental_install: false,
+            flux_dir: PathBuf::from("/usr/share/flux-iso/flux"),
+            root: PathBuf::from("/"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    Run(Options),
+    Help,
+    Version,
+}
+
+pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
+    let mut options = Options::default();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(Command::Help),
+            "-V" | "--version" => return Ok(Command::Version),
+            "--dry-run" => options.dry_run = true,
+            "--experimental-install" => options.experimental_install = true,
+            "--plan" => options.plan = Some(value("--plan")?.into()),
+            "--export-plan" => options.export_plan = Some(value("--export-plan")?.into()),
+            "--lang" => options.lang = Some(value("--lang")?),
+            "--flux-dir" => options.flux_dir = value("--flux-dir")?.into(),
+            "--root" => options.root = value("--root")?.into(),
+            _ => return Err(format!("unknown option {arg}")),
+        }
+    }
+    Ok(Command::Run(options))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn options(list: &[&str]) -> Options {
+        match parse(args(list)).unwrap() {
+            Command::Run(o) => o,
+            other => panic!("expected Run, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn dry_run_and_plan() {
+        let o = options(&["--dry-run", "--plan", "p.json"]);
+        assert!(o.dry_run);
+        assert_eq!(o.plan, Some(PathBuf::from("p.json")));
+    }
+
+    #[test]
+    fn help_and_version() {
+        assert_eq!(parse(args(&["--help"])), Ok(Command::Help));
+        assert_eq!(parse(args(&["--version"])), Ok(Command::Version));
+    }
+
+    #[test]
+    fn missing_value_names_the_flag() {
+        assert!(parse(args(&["--plan"])).unwrap_err().contains("--plan"));
+    }
+
+    #[test]
+    fn unknown_flag_is_named() {
+        assert!(parse(args(&["--x"])).unwrap_err().contains("--x"));
+    }
+
+    #[test]
+    fn defaults() {
+        let o = options(&[]);
+        assert!(!o.dry_run && !o.experimental_install);
+        assert_eq!((o.plan, o.export_plan, o.lang), (None, None, None));
+        assert_eq!(o.flux_dir, PathBuf::from("/usr/share/flux-iso/flux"));
+        assert_eq!(o.root, PathBuf::from("/"));
+    }
+
+    #[test]
+    fn other_options() {
+        let o = options(&[
+            "--export-plan",
+            "e.json",
+            "--lang",
+            "es",
+            "--experimental-install",
+            "--flux-dir",
+            "/f",
+            "--root",
+            "/r",
+        ]);
+        assert_eq!(o.export_plan, Some(PathBuf::from("e.json")));
+        assert_eq!(o.lang.as_deref(), Some("es"));
+        assert!(o.experimental_install);
+        assert_eq!((o.flux_dir, o.root), (PathBuf::from("/f"), PathBuf::from("/r")));
+    }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "flux-iso"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/oarpy/flux-iso"
+description = "TUI installer for Arch/CachyOS with the Flux desktop shell"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[dev-dependencies]
+tempfile = "3"
