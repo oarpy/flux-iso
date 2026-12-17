@@ -1,6 +1,6 @@
 //! The wizard state machine: which screen is up, what has been chosen, and how keys move between steps.
 
-use super::screens::{self, disk, disk_space, distro, locale, storage, timezone};
+use super::screens::{self, apps, compositor, disk, disk_space, distro, locale, storage, timezone, user};
 use super::theme::{DIM, RULE, Theme};
 use super::widgets::{HEADER_HEIGHT, header, key_bar, progress_bar, step_rail, too_small};
 use crate::i18n::{self, Lang, Strings};
@@ -54,6 +54,9 @@ pub struct App {
     pub disk: disk::State,
     pub disk_space: disk_space::State,
     pub storage: storage::State,
+    pub user: user::State,
+    pub compositor: compositor::State,
+    pub apps: apps::State,
 }
 
 impl App {
@@ -76,6 +79,9 @@ impl App {
             disk: disk::State::default(),
             disk_space: disk_space::State::default(),
             storage: storage::State::default(),
+            user: user::State::default(),
+            compositor: compositor::State::default(),
+            apps: apps::State::default(),
         };
         if let Some(plan) = loaded {
             app.lang = i18n::lang_for(&plan.locale);
@@ -105,6 +111,9 @@ impl App {
             StepId::Timezone => timezone::enter(self),
             StepId::Disk => disk::enter(self),
             StepId::Storage => storage::enter(self),
+            StepId::User => user::enter(self),
+            StepId::Compositor => compositor::enter(self),
+            StepId::Apps => apps::enter(self),
             _ => {}
         }
         self.screen = Screen::Step(step);
@@ -149,6 +158,9 @@ impl App {
                     StepId::Timezone => timezone::handle(self, key),
                     StepId::Disk => disk::handle(self, key),
                     StepId::Storage => storage::handle(self, key),
+                    StepId::User => user::handle(self, key),
+                    StepId::Compositor => compositor::handle(self, key),
+                    StepId::Apps => apps::handle(self, key),
                     _ => false,
                 };
                 if !handled {
@@ -246,6 +258,20 @@ impl App {
             StepId::Storage => {
                 vec![("↑↓", s.key_move), ("←→", s.key_switch), ("Enter", s.key_next), ("Esc", s.key_back)]
             }
+            StepId::User => vec![("Tab", s.key_next_field), ("Enter", s.key_next), ("Esc", s.key_back)],
+            StepId::Compositor => {
+                vec![("↑↓", s.key_choose), ("Enter", s.key_next), ("Esc", s.key_back), ("Tab", s.key_summary)]
+            }
+            StepId::Apps if self.apps.filtering => {
+                vec![("↑↓", s.key_move), (s.key_type, s.key_filter), ("Enter", s.key_next), ("Esc", s.key_done)]
+            }
+            StepId::Apps => vec![
+                ("↑↓", s.key_move),
+                (s.key_space, s.key_toggle),
+                ("/", s.key_search),
+                ("Enter", s.key_next),
+                ("Esc", s.key_back),
+            ],
             _ => vec![("Enter", s.key_next), ("Esc", s.key_back)],
         };
         match step {
@@ -255,6 +281,9 @@ impl App {
             StepId::Disk if self.screen == Screen::DiskSpace => disk_space::draw(self, content, buf, theme, s),
             StepId::Disk => disk::draw(self, content, buf, theme, s),
             StepId::Storage => storage::draw(self, content, buf, theme, s),
+            StepId::User => user::draw(self, content, buf, theme, s),
+            StepId::Compositor => compositor::draw(self, content, buf, theme, s),
+            StepId::Apps => apps::draw(self, content, buf, theme, s),
             _ => {
                 screens::text(buf, content, content.x, content.y, content.width as usize, s.todo_screen, theme.fg(DIM));
             }

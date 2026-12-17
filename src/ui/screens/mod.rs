@@ -1,5 +1,7 @@
 //! One module per screen; each has a `handle` (keys) and a `draw` (render into the buffer).
 
+pub mod apps;
+pub mod compositor;
 pub mod disk;
 pub mod disk_space;
 pub mod distro;
@@ -7,6 +9,7 @@ pub mod leave;
 pub mod locale;
 pub mod storage;
 pub mod timezone;
+pub mod user;
 pub mod welcome;
 
 use super::theme::{CYAN, DIM, SUCCESS, Theme};

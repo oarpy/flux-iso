@@ -1,0 +1,34 @@
+---
+source: tests/wizard_choices.rs
+expression: out
+---
+ █▀▀ █   █ █ ▀▄▀   Instalador Flux OS                                                        v0.1.0
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  paso 7 de 9                             ◆ Simulación · sin cambios
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━───────────────────────────────  67%
+
+ Pasos                        7/9 │ ¿Con qué compositor usás Flux?
+ ──────────────────────────────── │ Flux funciona igual en todos.
+ ●  Distribución CachyOS          │
+ ●  Idioma y teclado es_AR · la-… │ ▌ ●  Hyprland
+ ●  Zona horaria America/Argenti… │      Tiling dinámico con animaciones
+ ●  Disco Samsung SSD 980 PRO 2TB │
+ ●  Almacenamiento Btrfs          │   ○  Niri
+ ●  Usuario adrao                 │      Columnas con scroll horizontal
+ ▸  Compositor Hyprland           │
+ ○  Apps y agentes                │   ○  Sway
+ ○  Resumen                       │      Tiling clásico, compatible con i3
+                                  │
+                                  │   ○  Mango
+                                  │      Ligero, estilo dwm
+                                  │      AUR: se instala en el primer arranque
+                                  │
+                                  │   ○  Umbriel
+                                  │      Compositor propio, configurado en TOML
+                                  │      AUR: se instala en el primer arranque
+                                  │
+                                  │
+                                  │
+                                  │
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ ↑↓ Elegir   Enter Siguiente   Esc Atrás   Tab Ir al resumen             ◆ Simulación · sin cambios
