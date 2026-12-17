@@ -1,6 +1,6 @@
 //! The wizard state machine: which screen is up, what has been chosen, and how keys move between steps.
 
-use super::screens::{self, distro, locale, timezone};
+use super::screens::{self, disk, disk_space, distro, locale, storage, timezone};
 use super::theme::{DIM, RULE, Theme};
 use super::widgets::{HEADER_HEIGHT, header, key_bar, progress_bar, step_rail, too_small};
 use crate::i18n::{self, Lang, Strings};
@@ -51,6 +51,9 @@ pub struct App {
     pub distro: distro::State,
     pub locale: locale::State,
     pub timezone: timezone::State,
+    pub disk: disk::State,
+    pub disk_space: disk_space::State,
+    pub storage: storage::State,
 }
 
 impl App {
@@ -70,6 +73,9 @@ impl App {
             distro: distro::State::default(),
             locale: locale::State::default(),
             timezone: timezone::State::default(),
+            disk: disk::State::default(),
+            disk_space: disk_space::State::default(),
+            storage: storage::State::default(),
         };
         if let Some(plan) = loaded {
             app.lang = i18n::lang_for(&plan.locale);
@@ -97,6 +103,8 @@ impl App {
             StepId::Distro => distro::enter(self),
             StepId::Locale => locale::enter(self),
             StepId::Timezone => timezone::enter(self),
+            StepId::Disk => disk::enter(self),
+            StepId::Storage => storage::enter(self),
             _ => {}
         }
         self.screen = Screen::Step(step);
@@ -139,6 +147,8 @@ impl App {
                     StepId::Distro => distro::handle(self, key),
                     StepId::Locale => locale::handle(self, key),
                     StepId::Timezone => timezone::handle(self, key),
+                    StepId::Disk => disk::handle(self, key),
+                    StepId::Storage => storage::handle(self, key),
                     _ => false,
                 };
                 if !handled {
@@ -150,7 +160,11 @@ impl App {
                 }
                 Outcome::Continue
             }
-            Screen::DiskSpace | Screen::ConfirmErase => Outcome::Continue,
+            Screen::DiskSpace => {
+                disk_space::handle(self, key);
+                Outcome::Continue
+            }
+            Screen::ConfirmErase => Outcome::Continue,
         }
     }
 
@@ -174,7 +188,8 @@ impl App {
                 screens::leave::draw(area, buf, theme, s);
             }
             Screen::Step(step) => self.draw_step(*step, area, buf, theme, s),
-            Screen::DiskSpace | Screen::ConfirmErase => {}
+            Screen::DiskSpace => self.draw_step(StepId::Disk, area, buf, theme, s),
+            Screen::ConfirmErase => {}
         }
     }
 
@@ -191,6 +206,9 @@ impl App {
         v[2] = d.timezone.clone();
         v[3] = d.system_disk.as_ref().map(|id| {
             self.inv.disks.iter().find(|x| &x.id == id).map(|x| x.model.clone()).unwrap_or_else(|| id.0.clone())
+        });
+        v[4] = d.system_disk.as_ref().map(|_| {
+            if d.encrypt { format!("{} · LUKS", d.filesystem.label()) } else { d.filesystem.label().to_string() }
         });
         v[5] = d.username.clone();
         v[6] = d.compositor.map(|c| c.label().to_string());
@@ -219,12 +237,24 @@ impl App {
             StepId::Timezone => {
                 vec![(s.key_type, s.key_search), ("↑↓", s.key_choose), ("Enter", s.key_next), ("Esc", s.key_back)]
             }
+            StepId::Disk if self.screen == Screen::DiskSpace => {
+                vec![("↑↓", s.key_choose), ("←→", s.key_switch), ("Enter", s.key_next), ("Esc", s.key_back)]
+            }
+            StepId::Disk => {
+                vec![("↑↓", s.key_choose), ("Enter", s.key_next), ("Esc", s.key_back), ("Tab", s.key_summary)]
+            }
+            StepId::Storage => {
+                vec![("↑↓", s.key_move), ("←→", s.key_switch), ("Enter", s.key_next), ("Esc", s.key_back)]
+            }
             _ => vec![("Enter", s.key_next), ("Esc", s.key_back)],
         };
         match step {
             StepId::Distro => distro::draw(self, content, buf, theme, s),
             StepId::Locale => locale::draw(self, content, buf, theme, s),
             StepId::Timezone => timezone::draw(self, content, buf, theme, s),
+            StepId::Disk if self.screen == Screen::DiskSpace => disk_space::draw(self, content, buf, theme, s),
+            StepId::Disk => disk::draw(self, content, buf, theme, s),
+            StepId::Storage => storage::draw(self, content, buf, theme, s),
             _ => {
                 screens::text(buf, content, content.x, content.y, content.width as usize, s.todo_screen, theme.fg(DIM));
             }

@@ -1,0 +1,34 @@
+---
+source: tests/wizard_disks.rs
+expression: out
+---
+ █▀▀ █   █ █ ▀▄▀   Instalador Flux OS                                                        v0.1.0
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  paso 5 de 9                             ◆ Simulación · sin cambios
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━────────────────────────────────────────────────────  44%
+
+ Pasos                        5/9 │ Almacenamiento
+ ──────────────────────────────── │ Si no sabés qué elegir, dejá lo que viene marcado.
+ ●  Distribución CachyOS          │
+ ●  Idioma y teclado es_AR · la-… │  SISTEMA DE ARCHIVOS
+ ●  Zona horaria America/Argenti… │   ○  Btrfs    con snapshots y compresión (recomendado)
+ ●  Disco Samsung SSD 980 PRO 2TB │   ●  ext4     clásico y simple
+ ▸  Almacenamiento ext4 · LUKS    │
+ ○  Usuario                       │  CIFRADO
+ ○  Compositor                    │   ◉ Cifrar con LUKS2   ○ Sin cifrar
+ ○  Apps y agentes                │   Passphrase  › •••••••••••••
+ ○  Resumen                       │ ▌ Repetir     › •••••••••••••▏           ✓ coinciden
+                                  │    Se pide en cada arranque. Si la perdés, no hay
+                                  │    recuperación.
+                                  │
+                                  │  BOOTLOADER
+                                  │   ◉ systemd-boot   ○ GRUB
+                                  │
+                                  │
+                                  │
+                                  │
+                                  │
+                                  │
+                                  │
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ ↑↓ Moverse   ←→ Cambiar   Enter Siguiente   Esc Atrás                   ◆ Simulación · sin cambios

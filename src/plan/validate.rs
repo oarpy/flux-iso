@@ -77,7 +77,7 @@ pub fn valid_username(s: &str) -> bool {
         && b[1..].iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_' || *c == b'-')
 }
 
-const MIN_ROOT_GIB: u64 = 20;
+pub const MIN_ROOT_GIB: u64 = 20;
 const MIN_PASSPHRASE_LEN: usize = 8;
 
 fn check_disk(id: &DiskId, inv: &Inventory, mode: &Mode, out: &mut Vec<Problem>) -> Option<u64> {
@@ -152,7 +152,14 @@ pub fn validate_secrets(plan: &Plan, s: &SecretsInput) -> Vec<Problem> {
     } else if s.password != s.password_again {
         out.push(Problem::PasswordMismatch);
     }
-    if plan.encrypt {
+    out.extend(passphrase_problems(plan.encrypt, s));
+    out
+}
+
+/// The passphrase checks of [`validate_secrets`] alone (none when the disk is not encrypted).
+pub fn passphrase_problems(encrypt: bool, s: &SecretsInput) -> Vec<Problem> {
+    let mut out = Vec::new();
+    if encrypt {
         if s.passphrase.chars().count() < MIN_PASSPHRASE_LEN {
             out.push(Problem::PassphraseTooShort);
         } else if s.passphrase != s.passphrase_again {
