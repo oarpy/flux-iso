@@ -1,7 +1,8 @@
 //! The wizard state machine: which screen is up, what has been chosen, and how keys move between steps.
 
 use super::screens::{
-    self, apps, compositor, confirm, disk, disk_space, distro, done, install, locale, storage, summary, timezone, user,
+    self, apps, compositor, confirm, disk, disk_space, distro, done, install, locale, network, storage, summary,
+    timezone, user,
 };
 use super::theme::{RULE, Theme};
 use super::widgets::{HEADER_HEIGHT, header, key_bar, progress_bar, step_rail, too_small};
@@ -25,6 +26,8 @@ const RAIL_WIDTH: u16 = 34;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Screen {
     Welcome,
+    /// Wi-Fi, when the machine is offline.
+    Network,
     /// "Quit?" over the screen that asked.
     Leave(Box<Screen>),
     Step(StepId),
@@ -45,6 +48,7 @@ impl Screen {
     pub fn slug(&self) -> String {
         match self {
             Screen::Welcome => "welcome".into(),
+            Screen::Network => "network".into(),
             Screen::Leave(_) => "leave".into(),
             Screen::Step(step) => format!(
                 "step-{}",
@@ -95,6 +99,7 @@ pub struct App {
     pub export_to: Option<PathBuf>,
     pub theme: Theme,
     pub distro: distro::State,
+    pub network: network::State,
     pub locale: locale::State,
     pub timezone: timezone::State,
     pub disk: disk::State,
@@ -134,6 +139,7 @@ impl App {
             export_to,
             theme: Theme::from_env(),
             distro: distro::State::default(),
+            network: network::State::default(),
             locale: locale::State::default(),
             timezone: timezone::State::default(),
             disk: disk::State::default(),
@@ -154,8 +160,9 @@ impl App {
         if let Some(plan) = loaded {
             app.lang = i18n::lang_for(&plan.locale);
             app.draft = Draft::from(plan);
-            // A real install needs UEFI: let the Welcome screen block it instead of skipping to the summary.
-            if !(mode == Mode::Real && !app.inv.uefi) {
+            // A real install needs UEFI and internet: let the Welcome screen block it or ask for a network
+            // instead of skipping to the summary.
+            if !(mode == Mode::Real && (!app.inv.uefi || !app.inv.online)) {
                 app.screen = Screen::Step(StepId::Summary);
             }
         }
@@ -285,7 +292,15 @@ impl App {
         if self.screen == Screen::Installing {
             self.install.elapsed = elapsed;
         }
+        if self.screen == Screen::Network {
+            return network::tick(self);
+        }
         false
+    }
+
+    /// The next `tick` blocks (a Wi-Fi scan or connect): draw the screen before calling it.
+    pub fn busy(&self) -> bool {
+        self.screen == Screen::Network && network::busy(self)
     }
 
     pub fn handle(&mut self, key: KeyEvent) -> Outcome {
@@ -300,6 +315,7 @@ impl App {
         self.toast = None;
         match self.screen.clone() {
             Screen::Welcome => screens::welcome::handle(self, key),
+            Screen::Network => network::handle(self, key),
             Screen::Leave(_) => screens::leave::handle(self, key),
             Screen::Step(StepId::Summary) => summary::handle(self, key),
             Screen::Step(step) => {
@@ -337,6 +353,7 @@ impl App {
     pub fn typing(&self) -> bool {
         match &self.screen {
             Screen::ConfirmErase => true,
+            Screen::Network => network::typing(self),
             Screen::DiskSpace => disk_space::typing(self),
             Screen::Step(StepId::User | StepId::Timezone | StepId::Locale) => true,
             Screen::Step(StepId::Storage) => storage::typing(self),
@@ -371,6 +388,7 @@ impl App {
     fn draw_screen(&self, screen: &Screen, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings) {
         match screen {
             Screen::Welcome => screens::welcome::draw(self, area, buf, theme, s),
+            Screen::Network => network::draw(self, area, buf, theme, s),
             Screen::Leave(inner) => {
                 self.draw_screen(inner, area, buf, theme, s);
                 screens::leave::draw(area, buf, theme, s);

@@ -22,7 +22,8 @@ pub fn blocked(app: &App) -> bool {
 
 pub fn handle(app: &mut App, key: KeyEvent) -> Outcome {
     match key.code {
-        KeyCode::Enter if !blocked(app) => app.go(crate::plan::StepId::Distro),
+        KeyCode::Enter if !blocked(app) && app.inv.online => app.go(crate::plan::StepId::Distro),
+        KeyCode::Enter if !blocked(app) => super::network::enter(app),
         KeyCode::Esc | KeyCode::Char('q') => app.screen = Screen::Leave(Box::new(Screen::Welcome)),
         _ => {}
     }

@@ -252,6 +252,12 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App, opts: &Opt
     let mut last_screen = String::new();
     loop {
         drain_progress(&mut rx, app);
+        // A scan or connect blocks: show "looking for networks" / "connecting" first.
+        if app.busy()
+            && let Err(e) = terminal.draw(|f| app.draw(f))
+        {
+            return End::Io(e);
+        }
         let changed = app.tick(started.elapsed());
         if let Err(e) = terminal.draw(|f| app.draw(f)) {
             return End::Io(e);

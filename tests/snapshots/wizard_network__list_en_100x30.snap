@@ -1,0 +1,34 @@
+---
+source: tests/wizard_network.rs
+expression: out
+---
+ █▀▀ █   █ █ ▀▄▀   Flux OS installer                                                         v0.1.0
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ Network                                              ◆ Simulation · no changes
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ ─────────────────────────────────────────────────────────────────────────────────────────────   0%
+
+              Connect to a Wi-Fi network
+              Installing needs internet. If you plug in a cable, press r.
+
+              ▌ ◉ Casa                          ▂▄▆█  WPA
+                ○ Café 5G                       ▂▄▆█  WPA
+                ○ Cafe Libre                    ▂▄▆█  open
+                ○ Uni                           ▂▄▆█  Enterprise  not supported
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ ↑↓ Choose   Enter Connect   r Rescan   Esc Back   c Continue offline

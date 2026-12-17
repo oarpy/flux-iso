@@ -10,6 +10,7 @@ pub mod done;
 pub mod install;
 pub mod leave;
 pub mod locale;
+pub mod network;
 pub mod storage;
 pub mod summary;
 pub mod timezone;

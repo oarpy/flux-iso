@@ -1,0 +1,34 @@
+---
+source: tests/wizard_network.rs
+expression: out
+---
+ █▀▀ █   █ █ ▀▄▀   Instalador Flux OS                                                        v0.1.0
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ Red                                                 ◆ Simulación · sin cambios
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ ─────────────────────────────────────────────────────────────────────────────────────────────   0%
+
+              Conectate a una red Wi-Fi
+              Sin internet no se puede instalar. Si enchufás un cable, apretá r.
+
+              ▌ ◉ Casa                          ▂▄▆█  WPA
+                ○ Café 5G                       ▂▄▆█  WPA
+                ○ Cafe Libre                    ▂▄▆█  abierta
+                ○ Uni                           ▂▄▆█  Enterprise  no soportada
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ ↑↓ Elegir   Enter Conectar   r Buscar de nuevo   Esc Atrás   c Seguir sin red
