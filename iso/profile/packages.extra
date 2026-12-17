@@ -1,0 +1,20 @@
+# Live session
+cage
+foot
+ttf-iosevka-nerd
+terminus-font
+# NVIDIA probe (lspci)
+pciutils
+# Wi-Fi
+iwd
+# Installer preflight needs these on PATH (releng ships most; listed so a
+# releng change cannot silently drop them). Exact-line dedupe makes this safe.
+arch-install-scripts
+btrfs-progs
+cryptsetup
+dosfstools
+e2fsprogs
+efibootmgr
+gptfdisk
+parted
+iw
