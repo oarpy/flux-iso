@@ -43,16 +43,58 @@ pub fn iwd_file_name(ssid: &str) -> String {
     }
 }
 
+/// A value for an iwd profile or a NetworkManager keyfile (both GKeyFile style): backslash, tab, CR and LF
+/// are escaped, and a leading space is written `\s` (leading whitespace is ignored on reading).
+pub fn escape_keyfile_value(v: &str) -> String {
+    let mut out = String::with_capacity(v.len());
+    for (i, c) in v.chars().enumerate() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            '\n' => out.push_str("\\n"),
+            ' ' if i == 0 => out.push_str("\\s"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Reverses [`escape_keyfile_value`]; unescaped leading whitespace is dropped, unknown escapes stay as written.
+pub fn unescape_keyfile_value(v: &str) -> String {
+    let mut out = String::with_capacity(v.len());
+    let mut chars = v.trim_start().chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('s') => out.push(' '),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some('n') => out.push('\n'),
+            Some('\\') => out.push('\\'),
+            Some(o) => {
+                out.push('\\');
+                out.push(o);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
 /// `Passphrase=` of the `[Security]` section, else `PreSharedKey=`.
 pub fn iwd_passphrase(profile: &str) -> Option<Secret> {
     let (mut in_security, mut pass, mut psk) = (false, None, None);
-    for line in profile.lines().map(str::trim) {
+    for line in profile.lines().map(str::trim_start) {
         if line.starts_with('[') {
-            in_security = line == "[Security]";
+            in_security = line.trim_end() == "[Security]";
         } else if in_security && let Some((k, v)) = line.split_once('=') {
             match k.trim() {
-                "Passphrase" if pass.is_none() => pass = Some(v.to_string()),
-                "PreSharedKey" if psk.is_none() => psk = Some(v.to_string()),
+                "Passphrase" if pass.is_none() => pass = Some(unescape_keyfile_value(v)),
+                "PreSharedKey" if psk.is_none() => psk = Some(unescape_keyfile_value(v)),
                 _ => {}
             }
         }
@@ -75,7 +117,7 @@ pub fn nm_profile(ssid: &str, psk: Secret) -> FileBody {
             "[connection]\nid={ssid}\ntype=wifi\nautoconnect=true\n\n[wifi]\nmode=infrastructure\nssid={ssid}\n\n\
 [wifi-security]\nkey-mgmt=wpa-psk\npsk="
         )),
-        Part::Secret(psk),
+        Part::Secret(Secret::new(escape_keyfile_value(psk.expose()))),
         Part::Text("\n\n[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto\n".into()),
     ])
 }
@@ -114,6 +156,18 @@ mod tests {
         assert_eq!(both.expose(), "pw");
         assert!(iwd_passphrase("[Security]\nFoo=1\n").is_none());
         assert!(iwd_passphrase("Passphrase=outside\n").is_none());
+    }
+
+    #[test]
+    fn keyfile_escapes_round_trip() {
+        assert_eq!(escape_keyfile_value(" pw\\x "), "\\spw\\\\x ");
+        assert_eq!(escape_keyfile_value("a\tb\r\n"), "a\\tb\\r\\n");
+        for v in [" pw\\x ", "a\\sb", "\\", "x\ty"] {
+            assert_eq!(unescape_keyfile_value(&escape_keyfile_value(v)), v);
+        }
+        assert_eq!(unescape_keyfile_value("  lead"), "lead");
+        let p = iwd_passphrase("[Security]\nPassphrase=\\spw\\\\x \n").unwrap();
+        assert_eq!(p.expose(), " pw\\x ");
     }
 
     #[test]

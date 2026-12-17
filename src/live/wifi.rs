@@ -3,7 +3,7 @@
 
 use super::Live;
 use crate::engine::exec::Secret;
-use crate::engine::wifi::iwd_file_name;
+use crate::engine::wifi::{escape_keyfile_value, iwd_file_name};
 use serde_json::Value;
 use std::io::Write;
 use std::path::PathBuf;
@@ -168,7 +168,7 @@ fn write_profile(path: &PathBuf, passphrase: &Secret) -> std::io::Result<Option<
     let previous = std::fs::read(path).ok();
     let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
     f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    f.write_all(format!("[Security]\nPassphrase={}\n", passphrase.expose()).as_bytes())?;
+    f.write_all(format!("[Security]\nPassphrase={}\n", escape_keyfile_value(passphrase.expose())).as_bytes())?;
     Ok(previous)
 }
 
@@ -179,6 +179,16 @@ impl Live {
 
     fn read_objects(&self) -> Result<String, String> {
         self.busctl(&objects_args()).map_err(|e| e.to_string())
+    }
+
+    /// Polls (at most 10 x 200 ms) until iwd's `KnownNetwork` state of `network` equals `want`.
+    fn wait_known(&self, network: &str, want: bool) {
+        for _ in 0..10 {
+            if self.read_objects().is_ok_and(|o| is_known(&o, network) == want) {
+                return;
+            }
+            (self.pause)(Duration::from_millis(200));
+        }
     }
 
     /// The Wi-Fi station and its networks. No station (no Wi-Fi hardware) is not an error.
@@ -212,22 +222,28 @@ impl Live {
         let mut undo: Option<(PathBuf, Option<Vec<u8>>)> = None;
         if net.security == Security::Psk {
             let pass = passphrase.ok_or_else(|| ConnectError::Failed("passphrase required".into()))?;
+            if !valid_passphrase(pass.expose()) {
+                return Err(ConnectError::Failed("invalid passphrase".into()));
+            }
             let path = self.root.join("var/lib/iwd").join(iwd_profile_name(&net.ssid, net.security));
             let previous = write_profile(&path, pass).map_err(|e| ConnectError::Failed(e.kind().to_string()))?;
+            let previous_existed = previous.is_some();
             undo = Some((path, previous));
-            for _ in 0..10 {
-                if self.read_objects().is_ok_and(|o| is_known(&o, &net.path)) {
-                    break;
-                }
+            // A network iwd already knows may still hold the old passphrase: give it a beat to re-read the file.
+            if previous_existed {
                 (self.pause)(Duration::from_millis(200));
             }
+            self.wait_known(&net.path, true);
         }
         if let Err(e) = self.busctl(&connect_args(&net.path)) {
             if let Some((path, previous)) = undo {
+                let existed = previous.is_some();
                 match previous {
                     Some(bytes) => drop(std::fs::write(&path, bytes)),
                     None => drop(std::fs::remove_file(&path)),
                 }
+                // iwd drops (or re-reads) the profile asynchronously: let it catch up before a retry.
+                self.wait_known(&net.path, existed);
             }
             let msg = e.to_string();
             let msg = msg.find("Call failed: ").map_or(msg.as_str(), |i| &msg[i + "Call failed: ".len()..]);

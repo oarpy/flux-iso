@@ -183,3 +183,48 @@ fn scan_lists_the_networks() {
     assert_eq!(nets.len(), 4);
     assert!(calls.borrow().contains(&key(&wifi::scan_args(STATION))));
 }
+
+#[test]
+fn an_invalid_passphrase_is_refused_before_anything_is_written() {
+    let t = tempfile::tempdir().unwrap();
+    let rec = casa_runner();
+    let calls = rec.calls.clone();
+    let l = live(t.path(), rec);
+    for bad in ["good1234\nAutoConnect=true", "short", "contraseña1"] {
+        let r = l.wifi_connect(&net("Casa", Security::Psk, CASA), Some(&Secret::new(bad)));
+        assert!(matches!(r, Err(ConnectError::Failed(_))), "{bad}");
+    }
+    assert!(!t.path().join("var/lib/iwd").exists());
+    assert!(calls.borrow().is_empty());
+}
+
+#[test]
+fn a_passphrase_with_a_leading_space_and_a_backslash_survives_iwd_and_networkmanager() {
+    use flux_iso::engine::wifi::{iwd_passphrase, nm_profile};
+    let t = tempfile::tempdir().unwrap();
+    let l = live(t.path(), casa_runner());
+    let pass = " pw\\x   ";
+    l.wifi_connect(&net("Casa", Security::Psk, CASA), Some(&Secret::new(pass))).unwrap();
+    let text = std::fs::read_to_string(t.path().join("var/lib/iwd/Casa.psk")).unwrap();
+    assert_eq!(text, "[Security]\nPassphrase=\\spw\\\\x   \n");
+    let read = iwd_passphrase(&text).unwrap();
+    assert_eq!(read.expose(), pass);
+    let body = nm_profile("Casa", read);
+    assert!(body.expose().contains("psk=\\spw\\\\x   \n"), "{}", body.expose());
+    assert!(body.redacted().contains("<oculta>") && !body.redacted().contains("pw"));
+}
+
+#[test]
+fn after_a_refusal_the_retry_waits_for_iwd_to_forget_the_profile() {
+    let t = tempfile::tempdir().unwrap();
+    let mut rec = casa_runner();
+    // objects reads: 1 not known (write wait is satisfied by 2nd), then still known after the refusal, then gone.
+    rec.outputs.insert(key(&wifi::objects_args()), vec![OBJECTS.into(), KNOWN.into(), KNOWN.into(), OBJECTS.into()]);
+    rec.failures.insert(key(&wifi::connect_args(CASA)), "Call failed: Operation failed".into());
+    let calls = rec.calls.clone();
+    let l = live(t.path(), rec);
+    assert!(l.wifi_connect(&net("Casa", Security::Psk, CASA), Some(&Secret::new("wrongpass"))).is_err());
+    let reads = calls.borrow().iter().filter(|c| **c == key(&wifi::objects_args())).count();
+    assert_eq!(reads, 4, "polled until the known entry was gone");
+    assert!(!t.path().join("var/lib/iwd/Casa.psk").exists());
+}
