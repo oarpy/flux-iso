@@ -1,4 +1,5 @@
 pub mod cli;
+pub mod engine;
 pub mod i18n;
 pub mod mode;
 pub mod plan;
