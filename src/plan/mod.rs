@@ -88,11 +88,15 @@ impl Plan {
     }
 
     pub fn from_json(s: &str) -> Result<Plan, PlanError> {
-        let plan: Plan = serde_json::from_str(s).map_err(|e| PlanError::Json(e.to_string()))?;
-        if plan.version != 1 {
-            return Err(PlanError::Version(plan.version));
+        #[derive(Deserialize)]
+        struct VersionOnly {
+            version: u32,
         }
-        Ok(plan)
+        let v: VersionOnly = serde_json::from_str(s).map_err(|e| PlanError::Json(e.to_string()))?;
+        if v.version != 1 {
+            return Err(PlanError::Version(v.version));
+        }
+        serde_json::from_str(s).map_err(|e| PlanError::Json(e.to_string()))
     }
 
     /// Writes the plan with mode 0600 (set at creation, never world-readable).
@@ -314,6 +318,13 @@ mod tests {
     #[test]
     fn rejects_other_version() {
         let j = full_plan().to_json().replace("\"version\": 1", "\"version\": 2");
+        assert!(matches!(Plan::from_json(&j), Err(PlanError::Version(2))));
+    }
+
+    #[test]
+    fn version_checked_before_schema() {
+        let j =
+            full_plan().to_json().replace("\"version\": 1", "\"version\": 2").replacen('{', "{\"new_field\": 1,", 1);
         assert!(matches!(Plan::from_json(&j), Err(PlanError::Version(2))));
     }
 
