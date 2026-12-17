@@ -55,7 +55,7 @@ pub fn handle(app: &mut App, key: KeyEvent) -> bool {
     app.storage.cursor = app.storage.cursor.min(stops.len() - 1);
     let here = stops[app.storage.cursor];
     match key.code {
-        // Moving only moves the focus; choosing is Left/Right, Space or Enter on a group.
+        // Moving only moves the focus; choosing is Left/Right or Space; Enter only advances.
         KeyCode::Up | KeyCode::Down => {
             super::move_cursor(&mut app.storage.cursor, stops.len(), key);
         }
@@ -68,11 +68,11 @@ pub fn handle(app: &mut App, key: KeyEvent) -> bool {
                 _ => {}
             }
         }
-        KeyCode::Char(' ') | KeyCode::Enter if here == Stop::Fs => {
+        KeyCode::Char(' ') if here == Stop::Fs => {
             app.draft.filesystem =
                 if app.draft.filesystem == Filesystem::Btrfs { Filesystem::Ext4 } else { Filesystem::Btrfs };
         }
-        KeyCode::Char(' ') | KeyCode::Enter if here == Stop::Encrypt => app.draft.encrypt = !app.draft.encrypt,
+        KeyCode::Char(' ') if here == Stop::Encrypt => app.draft.encrypt = !app.draft.encrypt,
         KeyCode::Char(' ') if here == Stop::Boot => {
             app.draft.bootloader =
                 if app.draft.bootloader == Bootloader::Grub { Bootloader::SystemdBoot } else { Bootloader::Grub };

@@ -96,11 +96,11 @@ pub fn handle(app: &mut App, key: KeyEvent) -> bool {
     let stops = stops(app);
     let here = stops[app.disk_space.cursor.min(stops.len() - 1)];
     match key.code {
-        // Moving only moves the focus: choosing a /home disk (a disk to erase) is Space, Enter or Left/Right.
+        // Moving only moves the focus: choosing a /home disk (a disk to erase) is Space or Left/Right; Enter only advances.
         KeyCode::Up | KeyCode::Down => {
             super::move_cursor(&mut app.disk_space.cursor, stops.len(), key);
         }
-        KeyCode::Left | KeyCode::Right | KeyCode::Enter | KeyCode::Char(' ') if let Stop::Home(i) = here => {
+        KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') if let Stop::Home(i) = here => {
             app.draft.home_disk = i.checked_sub(1).map(|n| candidates(app)[n].id.clone());
         }
         KeyCode::Left | KeyCode::Right if !matches!(here, Stop::Home(_)) => {

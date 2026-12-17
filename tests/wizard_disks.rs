@@ -150,9 +150,10 @@ fn choosing_the_nvme_offers_home_on_the_other_disk() {
     assert_eq!(a.draft.home_disk, Some(disk_id(&a.inv, SATA)));
     press(&mut a, "up space");
     assert!(a.draft.home_disk.is_none());
-    press(&mut a, "down enter");
+    press(&mut a, "down space");
+    assert_eq!(a.draft.home_disk, Some(disk_id(&a.inv, SATA)));
     assert_eq!(a.screen, Screen::DiskSpace);
-    press(&mut a, "down enter");
+    press(&mut a, "enter");
     assert_eq!(a.screen, Screen::Step(StepId::Storage));
     assert_eq!(a.draft.home_disk, Some(disk_id(&a.inv, SATA)));
     assert_eq!(a.draft.root_size_gib, None);
@@ -249,9 +250,6 @@ fn storage_defaults_and_choices() {
     assert_eq!(a.draft.filesystem, Filesystem::Btrfs);
     press(&mut a, "right");
     assert_eq!(a.draft.filesystem, Filesystem::Ext4);
-    press(&mut a, "enter");
-    assert_eq!(a.draft.filesystem, Filesystem::Btrfs, "Enter on a choice changes it");
-    assert_eq!(a.screen, Screen::Step(StepId::Storage));
     press(&mut a, "down left");
     assert!(a.draft.encrypt);
     press(&mut a, "right");
@@ -409,4 +407,67 @@ fn layout_line_in_english() {
     assert_eq!(a.screen, Screen::Step(StepId::Disk));
     press(&mut a, "enter down down right 200");
     assert!(render(&mut a).contains("/ 200 GiB · free 1.6 TiB · EFI 1 GiB"));
+}
+
+#[test]
+fn storage_enter_advances_and_never_changes_a_choice() {
+    let mut a = at_storage();
+    press(&mut a, "enter");
+    assert_eq!(a.screen, Screen::Step(StepId::User));
+    assert_eq!(a.draft.filesystem, Filesystem::Btrfs);
+    assert!(!a.draft.encrypt);
+    assert_eq!(a.draft.bootloader, Bootloader::SystemdBoot);
+    // From the encryption and bootloader rows too.
+    let mut a = at_storage();
+    press(&mut a, "down enter");
+    assert_eq!(a.screen, Screen::Step(StepId::User));
+    assert!(!a.draft.encrypt);
+    let mut a = at_storage();
+    press(&mut a, "down down enter");
+    assert_eq!(a.screen, Screen::Step(StepId::User));
+    assert_eq!(a.draft.bootloader, Bootloader::SystemdBoot);
+}
+
+#[test]
+fn storage_space_chooses_on_the_focused_group() {
+    let mut a = at_storage();
+    press(&mut a, "space");
+    assert_eq!(a.draft.filesystem, Filesystem::Ext4);
+    assert_eq!(a.screen, Screen::Step(StepId::Storage));
+    press(&mut a, "down space");
+    assert!(a.draft.encrypt);
+    press(&mut a, "space");
+    assert!(!a.draft.encrypt);
+}
+
+#[test]
+fn disk_space_enter_advances_from_a_home_row_without_choosing() {
+    let mut a = at_disk(fixture_inventory(), SIM);
+    press(&mut a, "enter");
+    assert_eq!(a.screen, Screen::DiskSpace);
+    press(&mut a, "enter");
+    assert_eq!(a.screen, Screen::Step(StepId::Storage));
+    assert!(a.draft.home_disk.is_none());
+    press(&mut a, "esc enter down enter");
+    assert_eq!(a.screen, Screen::Step(StepId::Storage), "Enter on a home row advances too");
+    assert!(a.draft.home_disk.is_none());
+}
+
+#[test]
+fn disk_space_space_chooses_a_home_disk() {
+    let mut a = at_disk(fixture_inventory(), SIM);
+    press(&mut a, "enter down space");
+    assert_eq!(a.screen, Screen::DiskSpace);
+    assert_eq!(a.draft.home_disk, Some(disk_id(&a.inv, SATA)));
+}
+
+#[test]
+fn the_key_bar_names_the_choosing_key_at_80x24() {
+    let mut a = at_storage();
+    let out = render_to_string(|f| a.draw(f), 80, 24);
+    assert!(out.contains("Espacio Elegir") && out.contains("Enter Siguiente") && out.contains("Esc Atrás"), "{out}");
+    let mut a = at_disk(fixture_inventory(), SIM);
+    press(&mut a, "enter");
+    let out = render_to_string(|f| a.draw(f), 80, 24);
+    assert!(out.contains("Espacio Elegir") && out.contains("Enter Siguiente") && out.contains("Esc Atrás"), "{out}");
 }

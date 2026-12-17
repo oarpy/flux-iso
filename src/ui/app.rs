@@ -292,13 +292,13 @@ impl App {
                 vec![(s.key_type, s.key_search), ("↑↓", s.key_choose), ("Enter", s.key_next), ("Esc", s.key_back)]
             }
             StepId::Disk if self.screen == Screen::DiskSpace => {
-                vec![("↑↓", s.key_choose), ("←→", s.key_switch), ("Enter", s.key_next), ("Esc", s.key_back)]
+                vec![(s.key_space, s.key_choose), ("Enter", s.key_next), ("Esc", s.key_back)]
             }
             StepId::Disk => {
                 vec![("↑↓", s.key_choose), ("Enter", s.key_next), ("Esc", s.key_back), ("Tab", s.key_summary)]
             }
             StepId::Storage => {
-                vec![("↑↓", s.key_move), ("←→", s.key_switch), ("Enter", s.key_next), ("Esc", s.key_back)]
+                vec![(s.key_space, s.key_choose), ("Enter", s.key_next), ("Esc", s.key_back)]
             }
             StepId::User => vec![("Tab", s.key_next_field), ("Enter", s.key_next), ("Esc", s.key_back)],
             StepId::Compositor => {
