@@ -329,6 +329,27 @@ fn passphrase_notes_are_readable_at_80x24() {
 }
 
 #[test]
+fn luks_reminder_and_bootloader_fit_with_both_notes() {
+    let mut a = at_storage();
+    press(&mut a, "down left down abc down abd");
+    for (w, h) in [(80, 24), (100, 30)] {
+        let out = render_to_string(|f| a.draw(f), w, h);
+        // The reminder wraps inside the content column, so its lines depend on the size.
+        let lines: &[&str] = if w == 80 {
+            &["Se pide en cada arranque; si la perdés,", "no hay recuperación."]
+        } else {
+            &["Se pide en cada arranque; si la perdés, no hay", "recuperación."]
+        };
+        for line in lines {
+            assert!(out.contains(line), "{w}x{h}\n{out}");
+        }
+        assert!(out.contains("GRUB"), "{w}x{h}\n{out}");
+        assert!(out.contains("BOOTLOADER"), "{w}x{h}\n{out}");
+    }
+    insta::assert_snapshot!(render_to_string(|f| a.draw(f), 80, 24));
+}
+
+#[test]
 fn walking_to_the_sizes_never_marks_a_home_disk() {
     let mut a = at_disk(fixture_inventory(), SIM);
     press(&mut a, "enter down down");

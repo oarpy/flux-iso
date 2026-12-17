@@ -158,17 +158,14 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings)
                 }
             }
         }
-        // The reminder gives way to the notes and the bootloader on a short screen.
-        let warn = super::wrap(s.enc_warn, w - 3);
-        if y + warn.len() as u16 + 3 < area.y + area.height {
-            for line in warn {
-                y += 1;
-                text(buf, area, area.x + 3, y, w - 3, &line, theme.fg(DIM));
-            }
+        for line in super::wrap(s.enc_warn, w - 3) {
+            y += 1;
+            text(buf, area, area.x + 3, y, w - 3, &line, theme.fg(DIM));
         }
     }
 
-    y += 2;
+    // A blank row before the bootloader section, unless the screen is too short for it.
+    y += if y + 4 < area.y + area.height { 2 } else { 1 };
     section(buf, area, y, s.boot_section, theme);
     y += 1;
     let boot = [Bootloader::SystemdBoot.label(), Bootloader::Grub.label()];

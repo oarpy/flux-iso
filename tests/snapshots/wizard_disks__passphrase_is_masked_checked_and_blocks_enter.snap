@@ -18,7 +18,7 @@ expression: out
  ○  Compositor                    │   ◉ Cifrar con LUKS2   ○ Sin cifrar
  ○  Apps y agentes                │   Passphrase  › •••••••••••••
  ○  Resumen                       │ ▌ Repetir     › •••••••••••••▏           ✓ coinciden
-                                  │    Se pide en cada arranque. Si la perdés, no hay
+                                  │    Se pide en cada arranque; si la perdés, no hay
                                   │    recuperación.
                                   │
                                   │  BOOTLOADER

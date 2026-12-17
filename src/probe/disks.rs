@@ -65,10 +65,15 @@ pub fn stable_id(links: &[(PathBuf, PathBuf)], dev: &Path) -> Option<DiskId> {
     };
     links
         .iter()
-        .filter(|(link, target)| target == dev && !file_name(link).contains("-part"))
+        .filter(|(link, target)| target == dev && !is_partition_link(file_name(link)))
         .filter_map(|(link, _)| tier(link).map(|t| (t, link)))
         .min()
         .map(|(_, link)| DiskId(link.to_string_lossy().into_owned()))
+}
+
+/// `...-part<digits>`: the udev link of a partition (`usb-X-part-0:0` is a disk).
+fn is_partition_link(name: &str) -> bool {
+    name.rsplit_once("-part").is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn as_u64(v: Option<&Value>) -> u64 {
@@ -288,6 +293,51 @@ mod tests {
         assert_eq!(sata.availability, Availability::Available);
         assert!(sata.contents.is_empty());
         assert_eq!(by_dev(&disks, "/dev/sdb").availability, Availability::InUse(InUse::InstallMedium));
+    }
+
+    #[test]
+    fn stable_id_only_rejects_part_digits_suffix() {
+        let links = [
+            l("/dev/disk/by-id/usb-SanDisk_Cruzer-part-0:0", "/dev/sda"),
+            l("/dev/disk/by-id/ata-X-part12", "/dev/sdb"),
+            l("/dev/disk/by-id/ata-Z-part", "/dev/sdc"),
+        ];
+        assert_eq!(stable_id(&links, Path::new("/dev/sda")), id("/dev/disk/by-id/usb-SanDisk_Cruzer-part-0:0"));
+        assert_eq!(stable_id(&links, Path::new("/dev/sdb")), None);
+        assert_eq!(stable_id(&links, Path::new("/dev/sdc")), id("/dev/disk/by-id/ata-Z-part"));
+    }
+
+    fn one_disk(child: &str) -> Availability {
+        let json = format!(
+            r#"{{"blockdevices":[{{"name":"sda","path":"/dev/sda","type":"disk","size":1000204886016,"ro":false,
+            "children":[{child}]}}]}}"#
+        );
+        let links = links_for(&[("/dev/disk/by-id/ata-X", "/dev/sda")]);
+        parse(&json, &links, "").unwrap().remove(0).availability
+    }
+
+    #[test]
+    fn in_use_swap_mountpoint() {
+        let part = r#"{"name":"sda1","path":"/dev/sda1","type":"part","fstype":"swap","mountpoints":["[SWAP]"]}"#;
+        assert_eq!(one_disk(part), Availability::InUse(InUse::Swap));
+    }
+
+    #[test]
+    fn in_use_open_volumes() {
+        for ty in ["lvm", "raid1", "dm"] {
+            let part = format!(
+                r#"{{"name":"sda1","path":"/dev/sda1","type":"part","mountpoints":[null],
+                "children":[{{"name":"v","path":"/dev/mapper/v","type":"{ty}","mountpoints":[null]}}]}}"#
+            );
+            assert_eq!(one_disk(&part), Availability::InUse(InUse::OpenVolume(ty.into())), "{ty}");
+        }
+    }
+
+    #[test]
+    fn in_use_install_medium_by_mountpoint_without_iso9660() {
+        let part = r#"{"name":"sda1","path":"/dev/sda1","type":"part","fstype":"vfat",
+            "mountpoints":["/run/archiso/bootmnt"]}"#;
+        assert_eq!(one_disk(part), Availability::InUse(InUse::InstallMedium));
     }
 
     #[test]

@@ -57,7 +57,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
     let mut options = Options::default();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
-        let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
+        let mut value =
+            |name: &str| args.next().filter(|v| !v.starts_with("--")).ok_or_else(|| format!("{name} needs a value"));
         match arg.as_str() {
             "-h" | "--help" => return Ok(Command::Help),
             "-V" | "--version" => return Ok(Command::Version),
@@ -107,6 +108,13 @@ mod tests {
     #[test]
     fn missing_value_names_the_flag() {
         assert!(parse(args(&["--plan"])).unwrap_err().contains("--plan"));
+    }
+
+    #[test]
+    fn an_option_is_not_a_value() {
+        assert!(parse(args(&["--plan", "--dry-run"])).unwrap_err().contains("--plan"));
+        assert!(parse(args(&["--lang", "--root", "/r"])).unwrap_err().contains("--lang"));
+        assert!(options(&["--plan", "p.json", "--dry-run"]).dry_run);
     }
 
     #[test]
