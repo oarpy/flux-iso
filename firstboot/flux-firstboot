@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# Installs Flux on the first boot of a system made by flux-iso.
+#   --boot  (root, from flux-firstboot.service) start a session for the user on tty1
+#   --run   (user, inside that session) run Flux's installer, with retry/later/discard
+#   (none)  same as --run, for a user who runs it by hand later
+set -euo pipefail
+
+ROOT=${FLUX_FIRSTBOOT_ROOT:-}
+ENV_FILE="$ROOT/etc/flux-iso/firstboot.env"
+STATE_DIR="$ROOT/var/lib/flux-iso"
+STATE_FILE="$STATE_DIR/firstboot.state"
+ISSUE_FILE="$ROOT/etc/issue.d/flux-firstboot.issue"
+UNIT=flux-firstboot.service
+SELF=/usr/local/bin/flux-firstboot
+INSTALLER_REL=.cache/flux-installer/install/install.sh
+
+FLUX_USER="" FLUX_COMPOSITORS="" FLUX_OPTIONAL_PKGS=""
+HOME_DIR=""
+
+# Reads the env file literally: never sourced, never evaluated.
+load_env() {
+  local line key val
+  [ -r "$ENV_FILE" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    case "$line" in '' | '#'*) continue ;; esac
+    [[ "$line" == *=* ]] || continue
+    key="${line%%=*}"
+    val="${line#*=}"
+    if [ "${#val}" -ge 2 ]; then
+      case "${val:0:1}${val: -1}" in
+        '""' | "''") val="${val:1:${#val}-2}" ;;
+      esac
+    fi
+    case "$key" in
+      FLUX_USER | FLUX_COMPOSITORS | FLUX_OPTIONAL_PKGS) printf -v "$key" '%s' "$val" ;;
+    esac
+  done <"$ENV_FILE"
+}
+
+valid_user() { [[ "$1" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; }
+
+# Sets HOME_DIR from the passwd database (prefixed with ROOT in tests).
+find_home() {
+  local entry h
+  entry="$(getent passwd "$1" 2>/dev/null || true)"
+  h="$(printf '%s' "$entry" | cut -d: -f6)"
+  [ -n "$h" ] || return 1
+  if [ -n "$ROOT" ] && [[ "$h" != "$ROOT"/* ]]; then h="$ROOT$h"; fi
+  HOME_DIR="$h"
+}
+
+result_file() { echo "$HOME_DIR/.local/state/flux-firstboot/result"; }
+
+write_issue() { # reason (may be empty)
+  local reason=${1:-}
+  mkdir -p "$(dirname "$ISSUE_FILE")"
+  {
+    echo "Flux is not installed yet. Log in and run: flux-firstboot"
+    echo "Flux todavia no esta instalado. Inicia sesion y ejecuta: flux-firstboot"
+    if [ -n "$reason" ]; then echo "($reason)"; fi
+    echo
+  } >"$ISSUE_FILE"
+}
+
+xkb_args() { # prints one "-p Environment=..." pair per line-pair
+  local f="$ROOT/etc/X11/xorg.conf.d/00-keyboard.conf" opt var val
+  [ -r "$f" ] || return 0
+  for opt in Layout Model Variant Options; do
+    var="XKB_DEFAULT_$(printf '%s' "$opt" | tr '[:lower:]' '[:upper:]')"
+    val="$(sed -n "s/^[[:space:]]*Option[[:space:]]*\"Xkb$opt\"[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$f" | head -n1)"
+    [ -n "$val" ] || continue
+    [[ "$val" =~ ^[A-Za-z0-9_,:+.@-]+$ ]] || continue
+    printf '%s\n' "-p" "Environment=$var=$val"
+  done
+}
+
+session_round() { # cage|console
+  local cmd args=() a
+  if [ "$1" = cage ]; then
+    cmd=(/usr/bin/cage -s -- /usr/bin/foot -- "$SELF" --run)
+  else
+    cmd=("$SELF" --run)
+  fi
+  while IFS= read -r a; do args+=("$a"); done < <(xkb_args)
+  systemd-run --wait --collect --quiet --unit=flux-firstboot-session \
+    -p "User=$FLUX_USER" -p PAMName=login -p TTYPath=/dev/tty1 -p TTYReset=yes \
+    -p TTYVHangup=yes -p StandardInput=tty -p StandardOutput=tty \
+    -p "WorkingDirectory=$HOME_DIR" "${args[@]}" "${cmd[@]}" || true
+}
+
+read_result() {
+  local f r=""
+  f="$(result_file)"
+  [ -r "$f" ] && r="$(head -n1 "$f" | tr -d '[:space:]')"
+  case "$r" in done | later | discard) echo "$r" ;; *) echo "" ;; esac
+}
+
+mark_state() { mkdir -p "$STATE_DIR"; echo "$1" >"$STATE_FILE"; }
+
+boot() {
+  [ -f "$ENV_FILE" ] || return 0
+  if [ -e "$STATE_FILE" ]; then
+    systemctl disable "$UNIT" || true
+    return 0
+  fi
+  load_env
+  if ! valid_user "$FLUX_USER"; then
+    write_issue "FLUX_USER in /etc/flux-iso/firstboot.env is missing or invalid"
+    return 0
+  fi
+  if ! id -u "$FLUX_USER" >/dev/null 2>&1; then
+    write_issue "user $FLUX_USER does not exist"
+    return 0
+  fi
+  if ! find_home "$FLUX_USER"; then
+    write_issue "user $FLUX_USER has no home directory"
+    return 0
+  fi
+  if [ ! -f "$HOME_DIR/$INSTALLER_REL" ]; then
+    write_issue "$INSTALLER_REL is missing in the home of $FLUX_USER"
+    return 0
+  fi
+  rm -f "$(result_file)"
+
+  local ui=console result
+  if compgen -G "$ROOT/dev/dri/card*" >/dev/null &&
+    ! grep -qw nomodeset "$ROOT/proc/cmdline" 2>/dev/null; then
+    ui=cage
+  fi
+  session_round "$ui"
+  result="$(read_result)"
+  if [ -z "$result" ] && [ "$ui" = cage ]; then
+    session_round console
+    result="$(read_result)"
+  fi
+  case "$result" in
+    done)
+      systemctl disable "$UNIT" || true
+      mark_state done
+      rm -f "$ISSUE_FILE"
+      if [ -e "$ROOT/etc/systemd/system/display-manager.service" ]; then
+        systemctl start --no-block display-manager.service || true
+      fi
+      ;;
+    discard)
+      systemctl disable "$UNIT" || true
+      mark_state discarded
+      write_issue "discarded by the user"
+      ;;
+    *) ;; # later, or interrupted: offered again next boot
+  esac
+}
+
+# --- user side -------------------------------------------------------------
+online() { curl -fsS --max-time 5 -o /dev/null https://archlinux.org >/dev/null 2>&1; }
+
+ensure_online() {
+  online && return 0
+  nm-online -q -t 20 >/dev/null 2>&1 || true
+  online && return 0
+  echo "No network. Opening the network manager / Sin red. Abriendo el gestor de red."
+  nmtui || true
+  online
+}
+
+write_result() {
+  mkdir -p "$(dirname "$(result_file)")"
+  echo "$1" >"$(result_file)"
+}
+
+run_flux() { # 0 = installed
+  ensure_online || return 1
+  FLUX_COMPOSITORS="$FLUX_COMPOSITORS" FLUX_OPTIONAL_PKGS="$FLUX_OPTIONAL_PKGS" \
+    bash "$HOME_DIR/$INSTALLER_REL"
+}
+
+run() { # manual: 1 when run by hand
+  local manual=${1:-0} ans conf
+  if [ "$(id -u)" = 0 ]; then
+    echo "flux-firstboot --run must not run as root / no debe ejecutarse como root" >&2
+    return 1
+  fi
+  load_env
+  if ! valid_user "$FLUX_USER" || ! find_home "$FLUX_USER"; then
+    echo "Invalid or missing FLUX_USER in /etc/flux-iso/firstboot.env / FLUX_USER invalido" >&2
+    return 1
+  fi
+  echo "== Flux first boot / Primer arranque de Flux =="
+  while :; do
+    if run_flux; then
+      write_result done
+      echo "Flux is installed. / Flux quedo instalado."
+      if [ "$manual" = 1 ]; then
+        sudo systemctl disable "$UNIT" || true
+        sudo rm -f "$ISSUE_FILE"
+        sudo mkdir -p "$STATE_DIR"
+        printf 'done\n' | sudo tee "$STATE_FILE" >/dev/null
+      fi
+      return 0
+    fi
+    while :; do
+      echo "Flux was not installed. [r] retry  [l] later  [d] discard"
+      echo "Flux no se instalo. [r] reintentar  [l] mas tarde  [d] descartar"
+      ans=""
+      read -r ans || ans=l
+      case "$ans" in
+        r) break ;;
+        l) write_result later; return 0 ;;
+        d)
+          echo "Discard and never offer Flux again? Descartar para siempre? [y/N]"
+          conf=""
+          read -r conf || conf=n
+          if [ "$conf" = y ]; then write_result discard; return 0; fi
+          ;;
+      esac
+    done
+  done
+}
+
+case "${1:-}" in
+  --boot) boot || true; exit 0 ;;
+  --run) run 0 ;;
+  "") run 1 ;;
+  *) echo "usage: flux-firstboot [--boot|--run]" >&2; exit 2 ;;
+esac

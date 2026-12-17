@@ -1,0 +1,14 @@
+[Unit]
+Description=Flux first boot
+ConditionPathExists=/etc/flux-iso/firstboot.env
+After=systemd-user-sessions.service systemd-logind.service NetworkManager.service
+Before=getty@tty1.service display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/flux-firstboot --boot
+TimeoutStartSec=infinity
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target

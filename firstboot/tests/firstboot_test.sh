@@ -1,0 +1,276 @@
+#!/usr/bin/env bash
+# Tests for firstboot/flux-firstboot and its unit, against a fake root and stub commands.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fb="$(dirname "$here")"
+script="$fb/flux-firstboot"
+unit="$fb/flux-firstboot.service"
+
+PASS=0
+FAIL=0
+assert_eq() {
+  if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); else
+    FAIL=$((FAIL + 1)); echo "FAIL: $1"; echo "  expected: $2"; echo "  actual:   $3"
+  fi
+}
+assert_contains() {
+  if [[ "$3" == *"$2"* ]]; then PASS=$((PASS + 1)); else
+    FAIL=$((FAIL + 1)); echo "FAIL: $1"; echo "  expected to contain: $2"; echo "  actual: $3"
+  fi
+}
+assert_not_contains() {
+  if [[ "$3" != *"$2"* ]]; then PASS=$((PASS + 1)); else
+    FAIL=$((FAIL + 1)); echo "FAIL: $1"; echo "  expected NOT to contain: $2"; echo "  actual: $3"
+  fi
+}
+assert_file() { # label path
+  if [ -e "$2" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $1 (missing $2)"; fi
+}
+assert_nofile() {
+  if [ ! -e "$2" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $1 (exists $2)"; fi
+}
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+# --- fixture ---------------------------------------------------------------
+setup() { # fresh root + stubs; sets R, calls, bin
+  R="$tmp/root-$1"; rm -rf "$R"
+  bin="$R.bin"; rm -rf "$bin"; mkdir -p "$bin" "$R.q"
+  calls="$R.calls"; : >"$calls"
+  export R calls bin
+  mkdir -p "$R/etc/flux-iso" "$R/home/ana/.cache/flux-installer/install" "$R/proc"
+  printf 'FLUX_USER=ana\nFLUX_COMPOSITORS="niri"\nFLUX_OPTIONAL_PKGS='"'"'zen-browser-bin glab'"'"'\n' >"$R/etc/flux-iso/firstboot.env"
+  echo "quiet splash" >"$R/proc/cmdline"
+  cat >"$R/home/ana/.cache/flux-installer/install/install.sh" <<'S'
+#!/usr/bin/env bash
+{ echo "COMP=${FLUX_COMPOSITORS-}"; echo "PKGS=${FLUX_OPTIONAL_PKGS-}"; echo "ARGS=$#"; } >>"$CALLS_FILE"
+echo install >>"$CALLS_FILE"
+q="$QDIR/install"
+code=0
+if [ -s "$q" ]; then code="$(head -n1 "$q")"; sed -i 1d "$q"; fi
+exit "$code"
+S
+  stub id 'if [ "${1:-}" = -u ]; then shift; fi; echo "${ID_U:-1000}"'
+  stub getent "echo 'ana:x:1000:1000::$R/home/ana:/bin/bash'"
+  stub systemctl 'echo "systemctl $*" >>"$calls"'
+  stub sudo 'echo "sudo $*" >>"$calls"; "$@"'
+  stub nm-online 'echo nm-online >>"$calls"; [ "${NM_FAIL:-0}" = 0 ]'
+  stub nmtui 'echo nmtui >>"$calls"; touch "$R.online"'
+  stub curl 'if [ "${OFFLINE_UNTIL_NMTUI:-0}" = 1 ] && [ ! -e "$R.online" ]; then exit 6; fi; exit 0'
+  stub systemd-run '
+echo "systemd-run $*" >>"$calls"
+q="$QDIR/result"
+if [ -s "$q" ]; then
+  r="$(head -n1 "$q")"; sed -i 1d "$q"
+  if [ "$r" != none ]; then
+    mkdir -p "$R/home/ana/.local/state/flux-firstboot"
+    echo "$r" >"$R/home/ana/.local/state/flux-firstboot/result"
+  fi
+fi'
+  export QDIR="$R.q" CALLS_FILE="$calls" FLUX_FIRSTBOOT_ROOT="$R" PATH="$bin:$PATH_ORIG"
+}
+PATH_ORIG="$PATH"
+stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$bin/$1"; chmod +x "$bin/$1"; }
+queue() { printf '%s\n' "${@:2}" >"$QDIR/$1"; } # queue result|install values...
+calls_text() { cat "$calls"; }
+count() { grep -c -- "$1" "$calls" || true; }
+state="var/lib/flux-iso/firstboot.state"
+issue="etc/issue.d/flux-firstboot.issue"
+res="home/ana/.local/state/flux-firstboot/result"
+boot() { local rc=0; bash "$script" --boot >"$R.out" 2>&1 || rc=$?; echo "$rc" >"$R.rc"; }
+run() { local rc=0; bash "$script" "$@" >"$R.out" 2>&1 <"$R.in" || rc=$?; echo "$rc" >"$R.rc"; }
+
+# --- parser ----------------------------------------------------------------
+setup parse
+printf '# comment\r\n\r\nFLUX_USER="$(touch %s/pwned)"\r\nFLUX_COMPOSITORS=niri\r\nOTHER=1\r\n' "$R" >"$R/etc/flux-iso/firstboot.env"
+boot
+assert_nofile "no command substitution" "$R/pwned"
+assert_eq "boot exits 0" 0 "$(cat "$R.rc")"
+assert_eq "invalid user: no session" 0 "$(count systemd-run)"
+assert_file "invalid user: issue" "$R/$issue"
+assert_nofile "invalid user: no disable" "$R/$state"
+assert_eq "invalid user: still enabled" 0 "$(count 'systemctl disable')"
+
+setup parse2
+printf 'FLUX_USER=ana\r\nFLUX_COMPOSITORS="hyprland"\r\nFLUX_OPTIONAL_PKGS=a b\r\nUNKNOWN="x"\r\n' >"$R/etc/flux-iso/firstboot.env"
+printf 'r\n' >"$R.in"
+run --run
+assert_contains "CRLF stripped, comps" "COMP=hyprland" "$(calls_text)"
+assert_contains "unquoted value kept" "PKGS=a b" "$(calls_text)"
+
+# --- --boot ----------------------------------------------------------------
+setup noenv
+rm "$R/etc/flux-iso/firstboot.env"
+boot
+assert_eq "no env: exit 0" 0 "$(cat "$R.rc")"
+assert_eq "no env: no systemd-run" 0 "$(count systemd-run)"
+
+setup statedone
+mkdir -p "$R/var/lib/flux-iso"; echo done >"$R/$state"
+boot
+assert_contains "state: disable" "systemctl disable flux-firstboot.service" "$(calls_text)"
+assert_eq "state: no systemd-run" 0 "$(count systemd-run)"
+
+setup cage
+mkdir -p "$R/dev/dri"; touch "$R/dev/dri/card0"
+queue result done
+boot
+t="$(calls_text)"
+assert_contains "cage: User" "User=ana" "$t"
+assert_contains "cage: PAMName" "PAMName=login" "$t"
+assert_contains "cage: TTYPath" "TTYPath=/dev/tty1" "$t"
+assert_contains "cage: cmd" "/usr/bin/cage -s -- /usr/bin/foot -- /usr/local/bin/flux-firstboot --run" "$t"
+assert_contains "cage: disable" "systemctl disable flux-firstboot.service" "$t"
+assert_eq "cage: state" done "$(cat "$R/$state")"
+assert_nofile "cage: no issue" "$R/$issue"
+
+setup nodri
+queue result done
+boot
+assert_eq "no dri: one run" 1 "$(count systemd-run)"
+assert_not_contains "no dri: console" "cage" "$(calls_text)"
+assert_contains "no dri: console cmd" "/usr/local/bin/flux-firstboot --run" "$(calls_text)"
+
+setup nomodeset
+mkdir -p "$R/dev/dri"; touch "$R/dev/dri/card0"; echo "quiet nomodeset" >"$R/proc/cmdline"
+queue result done
+boot
+assert_not_contains "nomodeset: console" "cage" "$(calls_text)"
+
+setup fallback
+mkdir -p "$R/dev/dri"; touch "$R/dev/dri/card0"
+queue result none later
+boot
+t="$(calls_text)"
+assert_eq "fallback: two rounds" 2 "$(count systemd-run)"
+assert_eq "fallback: one cage" 1 "$(count cage)"
+assert_eq "fallback: second is console" "systemd-run" "$(grep systemd-run "$calls" | tail -n1 | cut -d' ' -f1)"
+assert_not_contains "fallback: no disable" "systemctl disable" "$t"
+assert_nofile "fallback: no state" "$R/$state"
+
+setup discard
+queue result discard
+boot
+assert_contains "discard: disable" "systemctl disable flux-firstboot.service" "$(calls_text)"
+assert_eq "discard: state" discarded "$(cat "$R/$state")"
+assert_contains "discard: issue" "flux-firstboot" "$(cat "$R/$issue")"
+
+setup xkb
+mkdir -p "$R/etc/X11/xorg.conf.d"
+cat >"$R/etc/X11/xorg.conf.d/00-keyboard.conf" <<'X'
+Section "InputClass"
+        Identifier "system-keyboard"
+        MatchIsKeyboard "on"
+        Option "XkbLayout" "latam"
+        Option "XkbModel" "pc105"
+EndSection
+X
+queue result later
+boot
+assert_contains "xkb layout" "Environment=XKB_DEFAULT_LAYOUT=latam" "$(calls_text)"
+assert_contains "xkb model" "Environment=XKB_DEFAULT_MODEL=pc105" "$(calls_text)"
+assert_not_contains "xkb: no empty variant" "XKB_DEFAULT_VARIANT" "$(calls_text)"
+
+setup baduser
+printf 'FLUX_USER=root;rm\n' >"$R/etc/flux-iso/firstboot.env"
+boot
+assert_eq "bad user: no session" 0 "$(count systemd-run)"
+assert_contains "bad user: reason" "FLUX_USER" "$(cat "$R/$issue")"
+assert_eq "bad user: no disable" 0 "$(count 'systemctl disable')"
+
+setup missinginstall
+rm "$R/home/ana/.cache/flux-installer/install/install.sh"
+boot
+assert_eq "no install.sh: no session" 0 "$(count systemd-run)"
+assert_contains "no install.sh: reason" "install.sh" "$(cat "$R/$issue")"
+assert_eq "no install.sh: no disable" 0 "$(count 'systemctl disable')"
+
+setup dm
+mkdir -p "$R/etc/systemd/system"; touch "$R/etc/systemd/system/display-manager.service"
+queue result done
+boot
+assert_contains "dm: started" "systemctl start --no-block display-manager.service" "$(calls_text)"
+
+setup nodm
+queue result done
+boot
+assert_not_contains "no dm: not started" "display-manager" "$(calls_text)"
+
+# --- --run -----------------------------------------------------------------
+setup online
+echo >"$R.in"
+run --run
+t="$(calls_text)"
+assert_contains "run: comps" "COMP=niri" "$t"
+assert_contains "run: pkgs" "PKGS=zen-browser-bin glab" "$t"
+assert_contains "run: no args" "ARGS=0" "$t"
+assert_eq "run: result" done "$(cat "$R/$res")"
+assert_eq "run: exit" 0 "$(cat "$R.rc")"
+
+setup offline
+export OFFLINE_UNTIL_NMTUI=1
+echo >"$R.in"
+run --run
+unset OFFLINE_UNTIL_NMTUI
+assert_eq "offline: nmtui once" 1 "$(count nmtui)"
+assert_eq "offline: install ran" 1 "$(count '^install$')"
+
+setup retry
+queue install 1 0
+printf 'r\n' >"$R.in"
+run --run
+assert_eq "retry: install twice" 2 "$(count '^install$')"
+assert_eq "retry: done" done "$(cat "$R/$res")"
+
+setup later
+queue install 1
+printf 'l\n' >"$R.in"
+run --run
+assert_eq "later" later "$(cat "$R/$res")"
+
+setup discardrun
+queue install 1
+printf 'd\ny\n' >"$R.in"
+run --run
+assert_eq "discard y" discard "$(cat "$R/$res")"
+
+setup discardno
+queue install 1
+printf 'd\nn\nl\n' >"$R.in"
+run --run
+assert_eq "discard n then later" later "$(cat "$R/$res")"
+
+setup eof
+queue install 1
+: >"$R.in"
+run --run
+assert_eq "eof is later" later "$(cat "$R/$res")"
+
+setup asroot
+export ID_U=0
+echo >"$R.in"
+run --run
+unset ID_U
+assert_eq "root: exit 1" 1 "$(cat "$R.rc")"
+assert_eq "root: no install" 0 "$(count '^install$')"
+
+setup manual
+echo >"$R.in"
+run
+t="$(calls_text)"
+assert_contains "manual: disable" "sudo systemctl disable flux-firstboot.service" "$t"
+assert_contains "manual: rm issue" "sudo rm -f" "$t"
+assert_eq "manual: state" done "$(cat "$R/$state")"
+
+# --- unit ------------------------------------------------------------------
+u="$(cat "$unit")"
+assert_contains "unit oneshot" "Type=oneshot" "$u"
+assert_contains "unit exec" "ExecStart=/usr/local/bin/flux-firstboot --boot" "$u"
+assert_contains "unit condition" "ConditionPathExists=/etc/flux-iso/firstboot.env" "$u"
+assert_contains "unit before" "getty@tty1.service" "$(grep '^Before=' "$unit")"
+assert_contains "unit wantedby" "WantedBy=multi-user.target" "$u"
+
+echo "firstboot_test: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]
