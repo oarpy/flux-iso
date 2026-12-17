@@ -1,5 +1,7 @@
 //! The installation plan (JSON, no secrets), the wizard's draft and the secrets input.
 
+pub mod validate;
+
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::io::{self, Write};
