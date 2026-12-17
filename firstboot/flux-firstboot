@@ -105,7 +105,7 @@ mark_state() { mkdir -p "$STATE_DIR"; echo "$1" >"$STATE_FILE"; }
 
 finish_done() {
   systemctl disable "$UNIT" || true
-  mark_state done
+  mark_state "done"
   rm -f "$ISSUE_FILE"
   if [ -e "$ROOT/etc/systemd/system/display-manager.service" ]; then
     systemctl start --no-block display-manager.service || true
@@ -202,7 +202,7 @@ run() { # manual: 1 when run by hand
   echo "== Flux first boot / Primer arranque de Flux =="
   while :; do
     if run_flux; then
-      write_result done
+      write_result "done"
       echo "Flux is installed. / Flux quedo instalado."
       if [ "$manual" = 1 ]; then
         sudo systemctl disable "$UNIT" || true

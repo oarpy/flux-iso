@@ -60,7 +60,7 @@ if [ -z "$flux_commit" ]; then
   flux_commit="$(tr -d '[:space:]' <"$here/flux-commit")"
 fi
 [[ "$flux_commit" =~ ^[0-9a-f]{40}$ ]] || die "invalid Flux commit '$flux_commit' (need 40 lowercase hex digits)"
-if [ ! -x "$binary" ] || ! "$binary" --version 2>/dev/null | head -n1 | grep -q '^flux-iso '; then
+if [ ! -x "$binary" ] || ! grep -q '^flux-iso ' < <("$binary" --version 2>/dev/null | head -n1); then
   die "build the binary first: cargo build --release ($binary)"
 fi
 [ -d "$releng" ] || die "releng profile not found: $releng"

@@ -61,9 +61,9 @@ qemu_cmd() { # case dir -> prints argv, one word per line
     -fw_cfg "name=opt/org.oarpy.flux-iso/test,string=1"
   )
   case "$c" in
-    online) a+=(-device virtio-vga -nic user,model=virtio-net-pci) ;;
+    online) a+=(-device virtio-vga -nic "user,model=virtio-net-pci") ;;
     offline) a+=(-device virtio-vga -nic none) ;;
-    console) a+=(-vga none -nic user,model=virtio-net-pci) ;;
+    console) a+=(-vga none -nic "user,model=virtio-net-pci") ;;
   esac
   printf '%s\n' "${a[@]}"
 }
@@ -127,7 +127,7 @@ monitor() { printf '%s\n' "$1" | socat - "UNIX-CONNECT:$dir/mon.sock" >/dev/null
 wait_marker() {
   local want="$1" end=$((SECONDS + timeout_s))
   while :; do
-    if tr -d '\r' <"$dir/serial.log" 2>/dev/null | grep -Fxq "$PREFIX $want"; then return 0; fi
+    if grep -Fxq "$PREFIX $want" < <(tr -d '\r' <"$dir/serial.log" 2>/dev/null); then return 0; fi
     qemu_alive || return 1
     if [ "$SECONDS" -ge "$end" ]; then
       failure="missing serial marker '$want' after ${timeout_s}s"

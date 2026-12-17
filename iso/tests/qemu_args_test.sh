@@ -42,10 +42,9 @@ done
 [ -e "$FLUX_QEMU_OUT" ] && { FAIL=$((FAIL + 1)); echo "FAIL: --print must not create work dirs"; } || PASS=$((PASS + 1))
 
 # --- an unwritable output dir fails up front with a hint (iso/out is root-owned after sudo build.sh)
-ro="$tmp/ro"; mkdir "$ro"; chmod 555 "$ro"
+ro="$tmp/ro"; mkdir "$ro"; : >"$tmp/code.fd"; : >"$tmp/vars.fd"; chmod 555 "$ro"
 stubq="$tmp/stub-ro"; mkdir "$stubq"
 for b in qemu-system-x86_64 socat; do printf '#!/bin/sh\nexit 0\n' >"$stubq/$b"; chmod +x "$stubq/$b"; done
-: >"$tmp/code.fd"; : >"$tmp/vars.fd"
 rc=0; out="$(PATH="$stubq:$PATH" FLUX_QEMU_OUT="$ro/qemu" FLUX_QEMU_OVMF_CODE="$tmp/code.fd" FLUX_QEMU_OVMF_VARS="$tmp/vars.fd" \
   bash "$script" --case console "$iso" 2>&1)" || rc=$?
 assert_eq "unwritable out exits 1" 1 "$rc"
@@ -74,6 +73,9 @@ rc=0; bash "$script" --case bogus "$iso" >/dev/null 2>&1 || rc=$?
 assert_eq "bogus case exits 2" 2 "$rc"
 
 # --- check logic with stubs
+# Fake OVMF files: the host running the tests may not have edk2-ovmf.
+: >"$tmp/code.fd"; : >"$tmp/vars.fd"
+export FLUX_QEMU_OVMF_CODE="$tmp/code.fd" FLUX_QEMU_OVMF_VARS="$tmp/vars.fd"
 stubs="$tmp/stubs"
 mkdir "$stubs"
 # qemu: copies the canned serial log for the case into place, then idles.

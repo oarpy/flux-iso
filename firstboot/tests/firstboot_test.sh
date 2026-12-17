@@ -112,14 +112,14 @@ assert_eq "no env: exit 0" 0 "$(cat "$R.rc")"
 assert_eq "no env: no systemd-run" 0 "$(count systemd-run)"
 
 setup statedone
-mkdir -p "$R/var/lib/flux-iso"; echo done >"$R/$state"
+mkdir -p "$R/var/lib/flux-iso"; echo "done" >"$R/$state"
 boot
 assert_contains "state: disable" "systemctl disable flux-firstboot.service" "$(calls_text)"
 assert_eq "state: no systemd-run" 0 "$(count systemd-run)"
 
 setup cage
 mkdir -p "$R/dev/dri"; touch "$R/dev/dri/card0"
-queue result done
+queue result "done"
 boot
 t="$(calls_text)"
 assert_contains "cage: User" "User=ana" "$t"
@@ -127,11 +127,11 @@ assert_contains "cage: PAMName" "PAMName=login" "$t"
 assert_contains "cage: TTYPath" "TTYPath=/dev/tty1" "$t"
 assert_contains "cage: cmd" "/usr/bin/cage -s -- /usr/bin/foot -- /usr/local/bin/flux-firstboot --run" "$t"
 assert_contains "cage: disable" "systemctl disable flux-firstboot.service" "$t"
-assert_eq "cage: state" done "$(cat "$R/$state")"
+assert_eq "cage: state" "done" "$(cat "$R/$state")"
 assert_nofile "cage: no issue" "$R/$issue"
 
 setup nodri
-queue result done
+queue result "done"
 boot
 assert_eq "no dri: one run" 1 "$(count systemd-run)"
 assert_not_contains "no dri: console" "cage" "$(calls_text)"
@@ -139,7 +139,7 @@ assert_contains "no dri: console cmd" "/usr/local/bin/flux-firstboot --run" "$(c
 
 setup nomodeset
 mkdir -p "$R/dev/dri"; touch "$R/dev/dri/card0"; echo "quiet nomodeset" >"$R/proc/cmdline"
-queue result done
+queue result "done"
 boot
 assert_not_contains "nomodeset: console" "cage" "$(calls_text)"
 
@@ -194,12 +194,12 @@ assert_eq "no install.sh: no disable" 0 "$(count 'systemctl disable')"
 
 setup dm
 mkdir -p "$R/etc/systemd/system"; touch "$R/etc/systemd/system/display-manager.service"
-queue result done
+queue result "done"
 boot
 assert_contains "dm: started" "systemctl start --no-block display-manager.service" "$(calls_text)"
 
 setup nodm
-queue result done
+queue result "done"
 boot
 assert_not_contains "no dm: not started" "display-manager" "$(calls_text)"
 
@@ -211,7 +211,7 @@ t="$(calls_text)"
 assert_contains "run: comps" "COMP=niri" "$t"
 assert_contains "run: pkgs" "PKGS=zen-browser-bin glab" "$t"
 assert_contains "run: no args" "ARGS=0" "$t"
-assert_eq "run: result" done "$(cat "$R/$res")"
+assert_eq "run: result" "done" "$(cat "$R/$res")"
 assert_eq "run: exit" 0 "$(cat "$R.rc")"
 
 setup offline
@@ -227,7 +227,7 @@ queue install 1 0
 printf 'r\n' >"$R.in"
 run --run
 assert_eq "retry: install twice" 2 "$(count '^install$')"
-assert_eq "retry: done" done "$(cat "$R/$res")"
+assert_eq "retry: done" "done" "$(cat "$R/$res")"
 
 setup later
 queue install 1
@@ -267,7 +267,7 @@ run
 t="$(calls_text)"
 assert_contains "manual: disable" "sudo systemctl disable flux-firstboot.service" "$t"
 assert_contains "manual: rm issue" "sudo rm -f" "$t"
-assert_eq "manual: state" done "$(cat "$R/$state")"
+assert_eq "manual: state" "done" "$(cat "$R/$state")"
 
 # I1: install.sh exits 0 without installing (user quit) is not done
 setup quit
@@ -293,12 +293,12 @@ mkdir -p "$R/dev/dri"; touch "$R/dev/dri/card0"
 boot
 assert_eq "installed: no session" 0 "$(count systemd-run)"
 assert_contains "installed: disable" "systemctl disable flux-firstboot.service" "$(calls_text)"
-assert_eq "installed: state" done "$(cat "$R/$state")"
+assert_eq "installed: state" "done" "$(cat "$R/$state")"
 
 # M1: result is read as the user, only regular files, and bounded
 setup symlink
 mkdir -p "$R/home/ana/.local/state/flux-firstboot"
-echo done >"$R/secret"
+echo "done" >"$R/secret"
 queue result none
 # a symlink planted before boot is removed (as the user) and never trusted
 ln -s "$R/secret" "$R/$res"

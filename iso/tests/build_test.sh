@@ -78,6 +78,7 @@ assert_eq "worktree checked out" yes "$([ -f "$c/README" ] && echo yes || echo n
 # Overlay .append.
 run append --flux-commit "$second" --overlay "$fix/overlay-append"
 assert_eq "append exit" 0 "$rc"
+# shellcheck disable=SC2088 # the literal ~ is what releng's .zlogin holds
 assert_eq ".zlogin appended" "$(printf '%s\n%s' '~/.automated_script.sh' 'echo appended')" "$(cat "$tmp/work-append/profile/airootfs/root/.zlogin")"
 assert_eq "no .append left" no "$([ -e "$tmp/work-append/profile/airootfs/root/.zlogin.append" ] && echo yes || echo no)"
 
