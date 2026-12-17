@@ -2,7 +2,7 @@
 Description=Flux first boot
 ConditionPathExists=/etc/flux-iso/firstboot.env
 After=systemd-user-sessions.service systemd-logind.service NetworkManager.service
-Before=getty@tty1.service display-manager.service
+Before=getty@tty1.service
 
 [Service]
 Type=oneshot

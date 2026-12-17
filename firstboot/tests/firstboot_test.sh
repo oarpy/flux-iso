@@ -50,8 +50,12 @@ echo install >>"$CALLS_FILE"
 q="$QDIR/install"
 code=0
 if [ -s "$q" ]; then code="$(head -n1 "$q")"; sed -i 1d "$q"; fi
+if [ "$code" = 0 ] && [ -z "${NO_VERSION:-}" ]; then
+  mkdir -p "$FAKE_HOME/.local/state/flux"; echo v >"$FAKE_HOME/.local/state/flux/version"
+fi
 exit "$code"
 S
+  stub runuser 'shift 3; exec "$@"'
   stub id 'if [ "${1:-}" = -u ]; then shift; fi; echo "${ID_U:-1000}"'
   stub getent "echo 'ana:x:1000:1000::$R/home/ana:/bin/bash'"
   stub systemctl 'echo "systemctl $*" >>"$calls"'
@@ -69,7 +73,7 @@ if [ -s "$q" ]; then
     echo "$r" >"$R/home/ana/.local/state/flux-firstboot/result"
   fi
 fi'
-  export QDIR="$R.q" CALLS_FILE="$calls" FLUX_FIRSTBOOT_ROOT="$R" PATH="$bin:$PATH_ORIG"
+  export FAKE_HOME="$R/home/ana" QDIR="$R.q" CALLS_FILE="$calls" FLUX_FIRSTBOOT_ROOT="$R" PATH="$bin:$PATH_ORIG"
 }
 PATH_ORIG="$PATH"
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$bin/$1"; chmod +x "$bin/$1"; }
@@ -263,6 +267,54 @@ t="$(calls_text)"
 assert_contains "manual: disable" "sudo systemctl disable flux-firstboot.service" "$t"
 assert_contains "manual: rm issue" "sudo rm -f" "$t"
 assert_eq "manual: state" done "$(cat "$R/$state")"
+
+# I1: install.sh exits 0 without installing (user quit) is not done
+setup quit
+queue install 0
+export NO_VERSION=1
+printf 'l\n' >"$R.in"
+run --run
+unset NO_VERSION
+assert_eq "quit is not done" later "$(cat "$R/$res")"
+
+setup quitmanual
+queue install 0
+export NO_VERSION=1
+printf 'l\n' >"$R.in"
+run
+unset NO_VERSION
+assert_not_contains "quit manual: no disable" "systemctl disable" "$(calls_text)"
+
+# I3: Flux already installed at boot (e.g. Restart) -> done, nothing started
+setup installed
+mkdir -p "$R/home/ana/.local/state/flux"; echo v >"$R/home/ana/.local/state/flux/version"
+mkdir -p "$R/dev/dri"; touch "$R/dev/dri/card0"
+boot
+assert_eq "installed: no session" 0 "$(count systemd-run)"
+assert_contains "installed: disable" "systemctl disable flux-firstboot.service" "$(calls_text)"
+assert_eq "installed: state" done "$(cat "$R/$state")"
+
+# M1: result is read as the user, only regular files, and bounded
+setup symlink
+mkdir -p "$R/home/ana/.local/state/flux-firstboot"
+echo done >"$R/secret"
+queue result none
+# a symlink planted before boot is removed (as the user) and never trusted
+ln -s "$R/secret" "$R/$res"
+boot
+assert_nofile "symlink result removed" "$R/$res"
+assert_nofile "symlink not trusted: no state" "$R/$state"
+
+setup fifo
+queue result none
+mkdir -p "$R/home/ana/.local/state/flux-firstboot"
+mkfifo "$R/$res"
+if timeout 20 bash "$script" --boot >/dev/null 2>&1; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: fifo result hangs or fails boot"; fi
+assert_nofile "fifo state" "$R/$state"
+
+# I2: the unit must not be ordered before the display manager (Flux starts sddm from inside the session)
+assert_not_contains "unit not before DM" "display-manager" "$(grep '^Before=' "$unit")"
+assert_not_contains "unit not before sddm" "sddm" "$(grep '^Before=' "$unit")"
 
 # --- unit ------------------------------------------------------------------
 u="$(cat "$unit")"

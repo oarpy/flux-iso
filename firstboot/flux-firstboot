@@ -51,6 +51,8 @@ find_home() {
 }
 
 result_file() { echo "$HOME_DIR/.local/state/flux-firstboot/result"; }
+# Flux writes this at the end of a complete install.
+version_file() { echo "$HOME_DIR/.local/state/flux/version"; }
 
 write_issue() { # reason (may be empty)
   local reason=${1:-}
@@ -89,14 +91,26 @@ session_round() { # cage|console
     -p "WorkingDirectory=$HOME_DIR" "${args[@]}" "${cmd[@]}" || true
 }
 
+# The result file is user-owned: read and remove it as the user, bounded, regular files only.
 read_result() {
   local f r=""
   f="$(result_file)"
-  [ -r "$f" ] && r="$(head -n1 "$f" | tr -d '[:space:]')"
+  if runuser -u "$FLUX_USER" -- test -f "$f" -a ! -L "$f" 2>/dev/null; then
+    r="$(runuser -u "$FLUX_USER" -- timeout 2 head -c 16 -- "$f" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+  fi
   case "$r" in done | later | discard) echo "$r" ;; *) echo "" ;; esac
 }
 
 mark_state() { mkdir -p "$STATE_DIR"; echo "$1" >"$STATE_FILE"; }
+
+finish_done() {
+  systemctl disable "$UNIT" || true
+  mark_state done
+  rm -f "$ISSUE_FILE"
+  if [ -e "$ROOT/etc/systemd/system/display-manager.service" ]; then
+    systemctl start --no-block display-manager.service || true
+  fi
+}
 
 boot() {
   [ -f "$ENV_FILE" ] || return 0
@@ -117,11 +131,15 @@ boot() {
     write_issue "user $FLUX_USER has no home directory"
     return 0
   fi
+  if [ -f "$(version_file)" ]; then # installed already (e.g. Flux's own "Restart")
+    finish_done
+    return 0
+  fi
   if [ ! -f "$HOME_DIR/$INSTALLER_REL" ]; then
     write_issue "$INSTALLER_REL is missing in the home of $FLUX_USER"
     return 0
   fi
-  rm -f "$(result_file)"
+  runuser -u "$FLUX_USER" -- rm -f -- "$(result_file)" || true
 
   local ui=console result
   if compgen -G "$ROOT/dev/dri/card*" >/dev/null &&
@@ -135,14 +153,7 @@ boot() {
     result="$(read_result)"
   fi
   case "$result" in
-    done)
-      systemctl disable "$UNIT" || true
-      mark_state done
-      rm -f "$ISSUE_FILE"
-      if [ -e "$ROOT/etc/systemd/system/display-manager.service" ]; then
-        systemctl start --no-block display-manager.service || true
-      fi
-      ;;
+    done) finish_done ;;
     discard)
       systemctl disable "$UNIT" || true
       mark_state discarded
@@ -172,7 +183,9 @@ write_result() {
 run_flux() { # 0 = installed
   ensure_online || return 1
   FLUX_COMPOSITORS="$FLUX_COMPOSITORS" FLUX_OPTIONAL_PKGS="$FLUX_OPTIONAL_PKGS" \
-    bash "$HOME_DIR/$INSTALLER_REL"
+    bash "$HOME_DIR/$INSTALLER_REL" || return 1
+  # Exit 0 also happens when the user quits Flux's installer: only its version file proves an install.
+  [ -f "$(version_file)" ]
 }
 
 run() { # manual: 1 when run by hand
