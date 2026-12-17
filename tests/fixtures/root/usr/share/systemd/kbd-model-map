@@ -1,0 +1,5 @@
+# Reduced copy of systemd's kbd-model-map for the tests.
+# consolelayout	xlayout	xmodel	xvariant	xoptions
+us		us	pc105+inet	-	terminate:ctrl_alt_bksp
+es		es	pc105		-	terminate:ctrl_alt_bksp
+la-latin1	latam	pc105		-	terminate:ctrl_alt_bksp

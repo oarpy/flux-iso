@@ -309,3 +309,184 @@ fn real_mode_empty_genfstab_fails() {
     assert!(err.0.contains("genfstab produced nothing"));
     assert!(!exec.0.transcript().contains("> /mnt/etc/fstab"));
 }
+
+fn arch_ext4(boot: Bootloader) -> Plan {
+    let mut p = plan();
+    p.distro = Distro::Arch;
+    p.filesystem = Filesystem::Ext4;
+    p.encrypt = false;
+    p.home_disk = None;
+    p.bootloader = boot;
+    p.locale = "es_AR.UTF-8".into();
+    p.keymap = "la-latin1".into();
+    p.timezone = "America/Argentina/Buenos_Aires".into();
+    p.hostname = "flux-pc".into();
+    p.username = "adrao".into();
+    p
+}
+
+fn sim(p: &Plan, nvidia: Option<flux_iso::probe::gpu::NvidiaSetup>) -> String {
+    let mut c = ctx(p.clone(), true);
+    if let Some(n) = nvidia {
+        c.nvidia = n;
+    }
+    let (res, t) = simulate(&c, &secrets(p), FixtureRoot.path(), HashMap::new());
+    assert!(res.is_ok(), "{res:?}");
+    assert!(!t.contains("hunter2-secret") && !t.contains("luks-passphrase-1"));
+    t
+}
+
+#[test]
+fn arch_ext4_systemd_boot_system_users_boot_keyboard() {
+    let p = arch_ext4(Bootloader::SystemdBoot);
+    let t = sim(&p, Some(flux_iso::probe::gpu::NvidiaSetup::None));
+    let wanted: Vec<String> = [
+        "$ arch-chroot /mnt ln -sf /usr/share/zoneinfo/America/Argentina/Buenos_Aires /etc/localtime",
+        "$ arch-chroot /mnt hwclock --systohc",
+        "> /mnt/etc/locale.gen (0644)\n    | es_AR.UTF-8 UTF-8\n    | en_US.UTF-8 UTF-8",
+        "$ arch-chroot /mnt locale-gen",
+        "> /mnt/etc/locale.conf (0644)\n    | LANG=es_AR.UTF-8",
+        "> /mnt/etc/vconsole.conf (0644)\n    | KEYMAP=la-latin1",
+        "> /mnt/etc/hostname (0644)\n    | flux-pc",
+        "> /mnt/etc/hosts (0644)\n    | 127.0.0.1 localhost\n    | ::1 localhost\n    | 127.0.1.1 flux-pc.localdomain flux-pc",
+        "$ arch-chroot /mnt mkinitcpio -P",
+        "$ arch-chroot /mnt systemctl enable NetworkManager.service fstrim.timer",
+        "$ arch-chroot /mnt useradd -m -G wheel -s /bin/bash adrao",
+        "$ arch-chroot /mnt chpasswd < <oculta>",
+        "$ arch-chroot /mnt passwd -l root",
+        "> /mnt/etc/sudoers.d/10-wheel.tmp (0440)",
+        "$ arch-chroot /mnt visudo -cf /etc/sudoers.d/10-wheel.tmp",
+        "> /mnt/etc/sudoers.d/10-wheel (0440)\n    | %wheel ALL=(ALL:ALL) ALL",
+        "$ arch-chroot /mnt visudo -cf /etc/sudoers.d/10-wheel\n",
+        "? efibootmgr -v",
+        "$ arch-chroot /mnt bootctl install --variables=no",
+        &format!("$ efibootmgr --create --disk {SYS} --part 1 --label 'Arch Linux' --loader '\\EFI\\systemd\\systemd-bootx64.efi'"),
+        "> /mnt/boot/loader/loader.conf (0644)\n    | default arch.conf\n    | timeout 3\n    | console-mode max\n    | editor no",
+        "> /mnt/boot/loader/entries/arch.conf (0644)\n    | title   Arch Linux\n    | linux   /vmlinuz-linux\n    | initrd  /initramfs-linux.img",
+        &format!("    | options root=UUID=SIMULATED-UUID-{}-part2 rw", SYS.rsplit('/').next().unwrap()),
+        "> /mnt/etc/X11/xorg.conf.d/00-keyboard.conf (0644)",
+        "Option \"XkbLayout\" \"latam\"",
+    ]
+    .map(String::from)
+    .to_vec();
+    in_order(&t, &wanted);
+    assert!(!t.contains("flux-iso.conf") && !t.contains("XkbVariant") && !t.contains("cryptsetup"));
+    // the staging sudoers is validated before the real file exists
+    let stage = t.find("visudo -cf /etc/sudoers.d/10-wheel.tmp").unwrap();
+    assert!(stage < t.find("> /mnt/etc/sudoers.d/10-wheel (0440)").unwrap());
+}
+
+#[test]
+fn failing_sudoers_validation_stops_before_the_real_file() {
+    let p = arch_ext4(Bootloader::SystemdBoot);
+    let c = ctx(p.clone(), true);
+    let mut exec = SimExec::new(FixtureRoot.path()).fail_on("arch-chroot /mnt visudo");
+    let err = run(&c, &secrets(&p), &mut exec, &Log::memory(), None).unwrap_err();
+    assert_eq!(err.step, Step::Users);
+    assert!(!exec.transcript().contains("> /mnt/etc/sudoers.d/10-wheel (0440)"));
+    assert!(!exec.transcript().contains("efibootmgr"));
+}
+
+#[test]
+fn cachyos_btrfs_luks_grub_with_home_disk() {
+    let mut p = plan();
+    p.bootloader = Bootloader::Grub;
+    let t = sim(&p, None);
+    let sys = SYS.rsplit('/').next().unwrap();
+    let home = HOME.rsplit('/').next().unwrap();
+    let wanted: Vec<String> = [
+        "> /mnt/etc/mkinitcpio.conf.d/flux-iso.conf (0644)\n    | HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck)",
+        "$ arch-chroot /mnt mkinitcpio -P",
+        "$ install -d -m 0700 /mnt/etc/cryptsetup-keys.d",
+        "$ install -m 0400 /dev/null /mnt/etc/cryptsetup-keys.d/home.key",
+        "$ dd if=/dev/urandom of=/mnt/etc/cryptsetup-keys.d/home.key bs=64 count=1 iflag=fullblock conv=notrunc status=none",
+        &format!("$ cryptsetup luksAddKey --key-file=- {HOME}-part1 /mnt/etc/cryptsetup-keys.d/home.key < <oculta>"),
+        &format!("> /mnt/etc/crypttab (0600)\n    | home UUID=SIMULATED-UUID-{home}-part1 /etc/cryptsetup-keys.d/home.key luks"),
+        "$ arch-chroot /mnt systemctl enable",
+        "$ arch-chroot /mnt grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=GRUB --no-nvram",
+        "--label CachyOS --loader '\\EFI\\GRUB\\grubx64.efi'",
+        &format!("$ arch-chroot /mnt sed -i -e 's|^GRUB_CMDLINE_LINUX=.*|GRUB_CMDLINE_LINUX=\"rd.luks.name=SIMULATED-UUID-{sys}-part2=flux-root\"|' /etc/default/grub"),
+        "$ arch-chroot /mnt grub-mkconfig -o /boot/grub/grub.cfg",
+    ]
+    .map(String::from)
+    .to_vec();
+    in_order(&t, &wanted);
+    assert!(!t.contains("loader/entries") && !t.contains("modeset"));
+}
+
+#[test]
+fn arch_open_nvidia_adds_modeset_and_early_modules() {
+    let p = arch_ext4(Bootloader::SystemdBoot);
+    let t = sim(&p, Some(flux_iso::probe::gpu::NvidiaSetup::ArchOpen));
+    let wanted: Vec<String> = [
+        "| MODULES=(nvidia nvidia_modeset nvidia_uvm nvidia_drm)",
+        "$ arch-chroot /mnt mkinitcpio -P",
+        "-part2 rw nvidia_drm.modeset=1",
+    ]
+    .map(String::from)
+    .to_vec();
+    in_order(&t, &wanted);
+    // CachyOS leaves the driver to chwd.
+    let mut c = plan();
+    c.home_disk = None;
+    c.encrypt = false;
+    let t = sim(&c, Some(flux_iso::probe::gpu::NvidiaSetup::CachyosChwd));
+    assert!(!t.contains("modeset") && t.contains("| default cachyos.conf"));
+    assert!(t.contains("> /mnt/boot/loader/entries/cachyos.conf (0644)"));
+}
+
+#[test]
+fn stale_firmware_entries_are_removed_before_the_new_one() {
+    let p = arch_ext4(Bootloader::SystemdBoot);
+    let c = ctx(p.clone(), true);
+    let mut exec = SimExec::new(FixtureRoot.path()).with_outputs(HashMap::from([
+        (format!("lsblk -nro PARTUUID {SYS}"), "0A1B-02\n".to_string()),
+        (
+            "efibootmgr -v".to_string(),
+            "BootOrder: 0001\nBoot0001* Arch Linux\tHD(1,GPT,0a1b-02,0x800)\nBoot0003* Windows\tHD(1,GPT,ffee,0x800)\n"
+                .to_string(),
+        ),
+    ]));
+    run(&c, &secrets(&p), &mut exec, &Log::memory(), None).unwrap();
+    let t = exec.transcript();
+    in_order(&t, &["$ efibootmgr --bootnum 0001 --delete-bootnum".into(), "$ efibootmgr --create".into()]);
+    assert!(!t.contains("--bootnum 0003"));
+}
+
+#[test]
+fn a_failed_delete_of_an_old_entry_is_only_logged() {
+    let p = arch_ext4(Bootloader::SystemdBoot);
+    let c = ctx(p.clone(), true);
+    let mut exec = SimExec::new(FixtureRoot.path()).fail_on("efibootmgr --bootnum").with_outputs(HashMap::from([
+        (format!("lsblk -nro PARTUUID {SYS}"), "0a1b\n".to_string()),
+        ("efibootmgr -v".to_string(), "Boot0001* X\tHD(1,GPT,0a1b)\n".to_string()),
+    ]));
+    let log = Log::memory();
+    run(&c, &secrets(&p), &mut exec, &log, None).unwrap();
+    assert!(log.text().contains("could not remove the old boot entry 0001"));
+    assert!(exec.transcript().contains("$ efibootmgr --create"));
+}
+
+#[test]
+fn unknown_keymap_writes_nothing_and_warns() {
+    let mut p = arch_ext4(Bootloader::SystemdBoot);
+    p.keymap = "nonexistent".into();
+    let c = ctx(p.clone(), true);
+    let mut exec = SimExec::new(FixtureRoot.path());
+    let log = Log::memory();
+    run(&c, &secrets(&p), &mut exec, &log, None).unwrap();
+    assert!(!exec.transcript().contains("00-keyboard.conf"));
+    assert!(log.text().contains("no graphical keyboard layout known for nonexistent"));
+}
+
+#[test]
+fn password_reaches_chpasswd_only_through_stdin() {
+    let p = arch_ext4(Bootloader::SystemdBoot);
+    let c = ctx(p.clone(), true);
+    let mut exec = SimExec::new(FixtureRoot.path());
+    let log = Log::memory();
+    run(&c, &secrets(&p), &mut exec, &log, None).unwrap();
+    assert!(!exec.transcript().contains("hunter2") && !log.text().contains("hunter2"));
+    let at = exec.records().iter().position(|r| r.render().contains("chpasswd")).unwrap();
+    assert_eq!(exec.records()[at].render(), "$ arch-chroot /mnt chpasswd < <oculta>");
+}
