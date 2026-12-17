@@ -1,0 +1,5 @@
+phy#0
+	Interface wlan0
+		ifindex 3
+		ssid HomeNet
+		type managed

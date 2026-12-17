@@ -3,6 +3,7 @@
 pub mod base;
 pub mod boot;
 pub mod finalize;
+pub mod flux;
 pub mod keyboard;
 pub mod preflight;
 pub mod storage;
@@ -10,17 +11,6 @@ pub mod system;
 
 use crate::engine::Step;
 use crate::engine::job::{Job, StepResult};
-
-macro_rules! pending {
-    ($name:ident, $id:expr) => {
-        fn $name(job: &mut Job) -> StepResult {
-            job.note(concat!($id, ": not built yet"));
-            Ok(())
-        }
-    };
-}
-
-pending!(pending_flux, "flux");
 
 pub fn step_fn(step: Step) -> fn(&mut Job) -> StepResult {
     match step {
@@ -36,7 +26,7 @@ pub fn step_fn(step: Step) -> fn(&mut Job) -> StepResult {
         Step::Users => system::users,
         Step::Bootloader => boot::bootloader,
         Step::Keyboard => keyboard::keyboard,
-        Step::Flux => pending_flux,
+        Step::Flux => flux::flux,
         Step::Finalize => finalize::run,
     }
 }

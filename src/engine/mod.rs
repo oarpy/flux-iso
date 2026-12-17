@@ -3,6 +3,7 @@ pub mod job;
 pub mod layout;
 pub mod log;
 pub mod steps;
+pub mod wifi;
 
 use crate::engine::exec::{Exec, Secret};
 use crate::engine::job::Job;

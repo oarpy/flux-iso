@@ -490,3 +490,85 @@ fn password_reaches_chpasswd_only_through_stdin() {
     let at = exec.records().iter().position(|r| r.render().contains("chpasswd")).unwrap();
     assert_eq!(exec.records()[at].render(), "$ arch-chroot /mnt chpasswd < <oculta>");
 }
+
+const FB: &str = "/usr/share/flux-iso/firstboot";
+const IW_DEV: &str = include_str!("fixtures/iw-dev.txt");
+
+fn flux_plan() -> Plan {
+    let mut p = arch_ext4(Bootloader::SystemdBoot);
+    p.optional_pkgs = vec!["zen-browser-bin".into(), "glab".into()];
+    p
+}
+
+fn flux_ctx(p: &Plan) -> Ctx {
+    let mut c = ctx(p.clone(), true);
+    c.flux_dir = "/usr/share/flux-iso/flux".into();
+    c.firstboot_dir = FB.into();
+    c
+}
+
+fn flux_run(root: &Path, outputs: HashMap<String, String>) -> (String, String) {
+    let p = flux_plan();
+    let (c, s) = (flux_ctx(&p), secrets(&p));
+    let mut exec = SimExec::new(root).with_outputs(outputs);
+    let log = Log::memory();
+    run(&c, &s, &mut exec, &log, None).unwrap();
+    (exec.transcript(), log.text())
+}
+
+#[test]
+fn flux_step_prepares_first_boot_and_wifi() {
+    let (t, log) = flux_run(FixtureRoot.path(), HashMap::from([("iw dev".into(), IW_DEV.into())]));
+    let wanted: Vec<String> = [
+        "$ arch-chroot /mnt install -d -o adrao -g adrao -m 0755 /home/adrao/.cache",
+        "$ cp -a /usr/share/flux-iso/flux /mnt/home/adrao/.cache/flux-installer",
+        "$ arch-chroot /mnt chown -R adrao:adrao /home/adrao/.cache/flux-installer",
+        "$ install -D -m 0755 /usr/share/flux-iso/firstboot/flux-firstboot /mnt/usr/local/bin/flux-firstboot",
+        "$ install -D -m 0644 /usr/share/flux-iso/firstboot/flux-firstboot.service /mnt/etc/systemd/system/flux-firstboot.service",
+        "> /mnt/etc/flux-iso/firstboot.env (0644)",
+        "    | FLUX_USER=adrao\n    | FLUX_COMPOSITORS=hyprland\n    | FLUX_OPTIONAL_PKGS=\"zen-browser-bin glab\"\n",
+        "$ arch-chroot /mnt systemctl enable flux-firstboot.service",
+        "> /mnt/etc/NetworkManager/system-connections/HomeNet.nmconnection (0600)",
+        "psk=<oculta>",
+    ]
+    .map(String::from)
+    .to_vec();
+    in_order(&t, &wanted);
+    assert!(!t.contains("correct horse battery") && !log.contains("correct horse battery"));
+    assert!(!log.contains("does not exist"));
+}
+
+#[test]
+fn flux_step_in_an_empty_root_logs_the_missing_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let (t, log) = flux_run(dir.path(), HashMap::new());
+    assert!(t.contains("$ cp -a /usr/share/flux-iso/flux /mnt/home/adrao/.cache/flux-installer"));
+    assert!(t.contains("$ arch-chroot /mnt systemctl enable flux-firstboot.service"));
+    for p in ["/usr/share/flux-iso/flux ", FB] {
+        assert!(log.contains(&format!("warning: {p}")), "{p}\n{log}");
+    }
+    assert!(log.contains("no Wi-Fi network to copy"));
+    assert!(!t.contains(".nmconnection"));
+}
+
+#[test]
+fn flux_step_without_a_saved_key_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (t, log) = flux_run(dir.path(), HashMap::from([("iw dev".into(), IW_DEV.into())]));
+    assert!(!t.contains(".nmconnection"));
+    assert!(log.contains("no saved Wi-Fi key for HomeNet"));
+}
+
+#[test]
+fn flux_step_real_mode_needs_the_flux_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = flux_plan();
+    let (c, s) = (flux_ctx(&p), secrets(&p));
+    let mut exec = FakeReal(SimExec::new(dir.path()));
+    let log = Log::memory();
+    let mut job =
+        flux_iso::engine::job::Job { ctx: &c, secrets: &s, exec: &mut exec, log: &log, erased_partuuids: vec![] };
+    let err = flux_iso::engine::steps::flux::flux(&mut job).unwrap_err();
+    assert!(err.0.contains("/usr/share/flux-iso/flux"), "{}", err.0);
+    assert!(!exec.0.transcript().contains("cp -a"));
+}

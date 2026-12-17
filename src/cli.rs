@@ -14,6 +14,7 @@ Options:
   --lang LANG             Interface language: en or es
   --experimental-install  Allow the install engine to run
   --flux-dir DIR          Where the Flux payload lives (default /usr/share/flux-iso/flux)
+  --firstboot-dir DIR     Where the first-boot files live (default /usr/share/flux-iso/firstboot)
   --root DIR              Read the machine from under DIR (default /; for development)
   -h, --help              Show this help
   -V, --version           Show the version";
@@ -26,6 +27,7 @@ pub struct Options {
     pub lang: Option<String>,
     pub experimental_install: bool,
     pub flux_dir: PathBuf,
+    pub firstboot_dir: PathBuf,
     pub root: PathBuf,
 }
 
@@ -38,6 +40,7 @@ impl Default for Options {
             lang: None,
             experimental_install: false,
             flux_dir: PathBuf::from("/usr/share/flux-iso/flux"),
+            firstboot_dir: PathBuf::from("/usr/share/flux-iso/firstboot"),
             root: PathBuf::from("/"),
         }
     }
@@ -64,6 +67,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
             "--export-plan" => options.export_plan = Some(value("--export-plan")?.into()),
             "--lang" => options.lang = Some(value("--lang")?),
             "--flux-dir" => options.flux_dir = value("--flux-dir")?.into(),
+            "--firstboot-dir" => options.firstboot_dir = value("--firstboot-dir")?.into(),
             "--root" => options.root = value("--root")?.into(),
             _ => return Err(format!("unknown option {arg}")),
         }
@@ -117,6 +121,7 @@ mod tests {
         assert_eq!((o.plan, o.export_plan, o.lang), (None, None, None));
         assert_eq!(o.flux_dir, PathBuf::from("/usr/share/flux-iso/flux"));
         assert_eq!(o.root, PathBuf::from("/"));
+        assert_eq!(o.firstboot_dir, PathBuf::from("/usr/share/flux-iso/firstboot"));
     }
 
     #[test]
@@ -131,7 +136,10 @@ mod tests {
             "/f",
             "--root",
             "/r",
+            "--firstboot-dir",
+            "/fb",
         ]);
+        assert_eq!(o.firstboot_dir, PathBuf::from("/fb"));
         assert_eq!(o.export_plan, Some(PathBuf::from("e.json")));
         assert_eq!(o.lang.as_deref(), Some("es"));
         assert!(o.experimental_install);
