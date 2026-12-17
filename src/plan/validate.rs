@@ -77,6 +77,20 @@ pub fn valid_username(s: &str) -> bool {
         && b[1..].iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_' || *c == b'-')
 }
 
+/// What is wrong with a computer name, if anything.
+pub fn hostname_problem(name: &str) -> Option<Problem> {
+    (!valid_hostname(name)).then_some(Problem::BadHostname)
+}
+
+/// What is wrong with a user name, if anything (reserved names are reported before bad ones).
+pub fn username_problem(name: &str) -> Option<Problem> {
+    if RESERVED_USERNAMES.contains(&name) {
+        Some(Problem::ReservedUsername)
+    } else {
+        (!valid_username(name)).then_some(Problem::BadUsername)
+    }
+}
+
 pub const MIN_ROOT_GIB: u64 = 20;
 const MIN_PASSPHRASE_LEN: usize = 8;
 
@@ -104,14 +118,8 @@ fn disk_gib(d: &Disk) -> u64 {
 
 pub fn validate_plan(plan: &Plan, inv: &Inventory, mode: &Mode) -> Vec<Problem> {
     let mut out = Vec::new();
-    if !valid_hostname(&plan.hostname) {
-        out.push(Problem::BadHostname);
-    }
-    if RESERVED_USERNAMES.contains(&plan.username.as_str()) {
-        out.push(Problem::ReservedUsername);
-    } else if !valid_username(&plan.username) {
-        out.push(Problem::BadUsername);
-    }
+    out.extend(hostname_problem(&plan.hostname));
+    out.extend(username_problem(&plan.username));
     let sys_gib = check_disk(&plan.system_disk, inv, mode, &mut out);
     if let Some(home) = &plan.home_disk {
         if *home == plan.system_disk {
@@ -146,14 +154,20 @@ pub fn validate_plan(plan: &Plan, inv: &Inventory, mode: &Mode) -> Vec<Problem> 
 }
 
 pub fn validate_secrets(plan: &Plan, s: &SecretsInput) -> Vec<Problem> {
-    let mut out = Vec::new();
-    if s.password.is_empty() {
-        out.push(Problem::PasswordEmpty);
-    } else if s.password != s.password_again {
-        out.push(Problem::PasswordMismatch);
-    }
+    let mut out = password_problems(s);
     out.extend(passphrase_problems(plan.encrypt, s));
     out
+}
+
+/// The user password checks of [`validate_secrets`] alone.
+pub fn password_problems(s: &SecretsInput) -> Vec<Problem> {
+    if s.password.is_empty() {
+        vec![Problem::PasswordEmpty]
+    } else if s.password != s.password_again {
+        vec![Problem::PasswordMismatch]
+    } else {
+        Vec::new()
+    }
 }
 
 /// The passphrase checks of [`validate_secrets`] alone (none when the disk is not encrypted).

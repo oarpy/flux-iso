@@ -161,6 +161,16 @@ fn passwords_are_masked_and_a_mismatch_blocks_enter() {
 }
 
 #[test]
+fn password_with_space_and_unicode_is_stored_verbatim() {
+    let mut a = at_user();
+    press(&mut a, "tab adrao tab contraseña space segura tab contraseña space segura");
+    assert_eq!(a.secrets.password, "contraseña segura");
+    assert_eq!(a.secrets.password_again, "contraseña segura");
+    press(&mut a, "enter");
+    assert_eq!(a.screen, Screen::Step(StepId::Compositor));
+}
+
+#[test]
 fn empty_password_blocks_enter() {
     let mut a = at_user();
     press(&mut a, "tab adrao enter");

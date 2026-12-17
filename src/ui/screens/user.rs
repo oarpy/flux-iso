@@ -3,7 +3,7 @@
 use super::{text, wrap};
 use crate::i18n::Strings;
 use crate::plan::StepId;
-use crate::plan::validate::{Problem, RESERVED_USERNAMES, valid_hostname, valid_username};
+use crate::plan::validate::{Problem, hostname_problem, password_problems, username_problem};
 use crate::ui::app::App;
 use crate::ui::theme::{CYAN, DANGER, MUTED, SUCCESS, Theme};
 use crate::ui::widgets::TextInput;
@@ -32,21 +32,10 @@ pub fn enter(app: &mut App) {
 
 /// What is wrong with the form as typed, in field order.
 fn problems(app: &App) -> Vec<Problem> {
-    let (u, sec) = (&app.user, &app.secrets);
     let mut out = Vec::new();
-    if !valid_hostname(&u.hostname) {
-        out.push(Problem::BadHostname);
-    }
-    if RESERVED_USERNAMES.contains(&u.username.as_str()) {
-        out.push(Problem::ReservedUsername);
-    } else if !valid_username(&u.username) {
-        out.push(Problem::BadUsername);
-    }
-    if sec.password.is_empty() {
-        out.push(Problem::PasswordEmpty);
-    } else if sec.password != sec.password_again {
-        out.push(Problem::PasswordMismatch);
-    }
+    out.extend(hostname_problem(&app.user.hostname));
+    out.extend(username_problem(&app.user.username));
+    out.extend(password_problems(&app.secrets));
     out
 }
 
