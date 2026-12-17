@@ -171,30 +171,42 @@ fn loaded_plan_starts_at_summary_except_real_without_uefi() {
     assert_eq!(uefi.screen, Screen::Step(StepId::Summary));
 }
 
-fn welcome_with(status: flux_iso::probe::gpu::NvidiaStatus) -> String {
+fn welcome_with(status: flux_iso::probe::gpu::NvidiaStatus, lang: Lang, w: u16, h: u16) -> String {
     let mut inv = fixture_inventory();
     inv.nvidia = status;
-    let mut a = App::new(inv, SIM, Lang::Es, None, None);
-    render(&mut a, 80, 24)
+    let mut a = App::new(inv, SIM, lang, None, None);
+    render(&mut a, w, h)
+}
+
+fn collapsed(out: &str) -> String {
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[test]
-fn welcome_warns_about_pre_turing_and_unknown_gpus_at_80x24() {
+fn gpu_warnings_show_in_full_and_keep_the_start_line() {
     use flux_iso::probe::gpu::NvidiaStatus::*;
-    let out = welcome_with(PreTuring("NVIDIA GeForce GTX 1080".into()));
-    assert!(out.contains("NVIDIA GeForce GTX 1080: anterior a Turing"), "{out}");
-    assert!(out.contains("▶ Empezar") || out.contains("▶ "), "{out}");
-    let lines: Vec<&str> = out.lines().collect();
-    let warn = lines.iter().position(|l| l.contains("anterior a Turing")).unwrap();
-    assert!(lines[warn + 1..].iter().any(|l| l.contains('▶')), "start line lost:\n{out}");
-    insta::assert_snapshot!(out);
+    for lang in [Lang::Es, Lang::En] {
+        let s = i18n::strings(lang);
+        let start = format!("▶ {}", s.menu_start);
+        let pre = flux_iso::i18n::Strings::with_n(s.warn_pre_turing, "NVIDIA GeForce GTX 1080");
+        for (w, h) in [(80, 24), (100, 30)] {
+            let out = welcome_with(PreTuring("NVIDIA GeForce GTX 1080".into()), lang, w, h);
+            assert!(collapsed(&out).contains(&pre), "{w}x{h} {lang:?}:\n{out}");
+            assert!(out.contains(&start), "start line lost:\n{out}");
+            assert!(out.lines().last().unwrap().contains(s.key_quit), "key bar lost:\n{out}");
+            if (w, h) == (80, 24) && lang == Lang::Es {
+                insta::assert_snapshot!(out);
+            }
 
-    let out = welcome_with(Unknown("lspci: not found".into()));
-    assert!(out.contains("No se pudo revisar"), "{out}");
-    assert!(out.contains('▶'), "{out}");
+            let out = welcome_with(Unknown("lspci: not found".into()), lang, w, h);
+            assert!(collapsed(&out).contains(s.warn_gpu_unknown), "{w}x{h} {lang:?}:\n{out}");
+            assert!(out.contains(&start), "start line lost:\n{out}");
+            assert!(out.lines().last().unwrap().contains(s.key_quit), "key bar lost:\n{out}");
 
-    for ok in [Supported("NVIDIA GeForce RTX 3070".into()), Absent] {
-        let out = welcome_with(ok);
-        assert!(!out.contains("anterior a Turing") && !out.contains("No se pudo revisar"), "{out}");
+            for ok in [Supported("NVIDIA GeForce RTX 3070".into()), Absent] {
+                let out = collapsed(&welcome_with(ok, lang, w, h));
+                assert!(!out.contains('▲'), "{out}");
+            }
+        }
     }
 }

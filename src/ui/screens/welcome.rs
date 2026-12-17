@@ -107,8 +107,11 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings)
     };
     let mut my = boxr.y + boxr.height + 1;
     if let Some(w) = warning {
-        text(buf, area, bx, boxr.y + boxr.height, bw as usize, &w, theme.fg(WARN));
-        my += 1;
+        let lines = super::wrap(&w, bw as usize);
+        for (i, line) in lines.iter().enumerate() {
+            text(buf, area, bx, boxr.y + boxr.height + i as u16, bw as usize, line, theme.fg(WARN));
+        }
+        my += lines.len() as u16;
     }
     if blocked(app) {
         text(buf, area, bx + 1, my, bw as usize, s.bios_unsupported, theme.bold(DANGER));
