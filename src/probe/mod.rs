@@ -2,10 +2,63 @@
 
 use std::io;
 use std::net::{TcpStream, ToSocketAddrs};
+use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
+pub mod catalogs;
 pub mod disks;
+pub mod system;
+
+use catalogs::AppCatalog;
+use disks::Disk;
+use system::CpuLevel;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inventory {
+    pub disks: Vec<Disk>,
+    pub cpu_model: String,
+    pub cpu_level: CpuLevel,
+    pub mem_bytes: u64,
+    pub gpus: Vec<String>,
+    pub uefi: bool,
+    pub online: bool,
+    pub locales: Vec<String>,
+    pub keymaps: Vec<String>,
+    pub timezones: Vec<String>,
+    pub apps: AppCatalog,
+}
+
+fn read(root: &Path, rel: &str) -> String {
+    std::fs::read_to_string(root.join(rel)).unwrap_or_default()
+}
+
+/// Everything the wizard shows about the machine. Disks and the app catalog are required; hardware facts degrade.
+pub fn collect(root: &Path, flux_dir: &Path, runner: &dyn Runner) -> Result<Inventory, String> {
+    let disks = disks::collect(runner, root)?;
+    let catalog_path = flux_dir.join("install/optional-packages.json");
+    let catalog = std::fs::read_to_string(&catalog_path).map_err(|e| format!("{}: {e}", catalog_path.display()))?;
+    let apps = catalogs::apps(&catalog)?;
+
+    let cpuinfo = read(root, "proc/cpuinfo");
+    let ldso = root.join("lib/ld-linux-x86-64.so.2");
+    let ldso_help = runner.output(&ldso.to_string_lossy(), &["--help"]).unwrap_or_default();
+    let lspci = runner.output("lspci", &["-mm"]).unwrap_or_default();
+
+    Ok(Inventory {
+        disks,
+        cpu_model: system::cpu_model(&cpuinfo).unwrap_or_default(),
+        cpu_level: system::cpu_level(&ldso_help, &cpuinfo),
+        mem_bytes: system::mem_total_bytes(&read(root, "proc/meminfo")).unwrap_or(0),
+        gpus: system::gpu_names(&lspci),
+        uefi: root.join("sys/firmware/efi").exists(),
+        online: runner.online(),
+        locales: catalogs::utf8_locales(&read(root, "usr/share/i18n/SUPPORTED")),
+        keymaps: catalogs::keymaps(&root.join("usr/share/kbd/keymaps")),
+        timezones: catalogs::timezones(&read(root, "usr/share/zoneinfo/zone1970.tab")),
+        apps,
+    })
+}
 
 pub trait Runner {
     /// Runs `program` and returns its stdout; a non-zero exit is an error.

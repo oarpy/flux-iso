@@ -1,0 +1,4 @@
+00:00.0 "Host bridge" "Advanced Micro Devices, Inc. [AMD]" "Starship/Matisse Root Complex" -p00 "ASUSTeK Computer Inc." "Device 8756"
+0a:00.0 "VGA compatible controller" "Advanced Micro Devices, Inc. [AMD/ATI]" "Navi 21 [Radeon RX 6800/6800 XT / 6900 XT]" -rc1 -p00 "Sapphire" "Device 4421"
+0b:00.0 "3D controller" "NVIDIA Corporation" "GA107M [GeForce RTX 3050 Mobile]" -ra1 -p00 "Lenovo" "Device 3a4e"
+0c:00.0 "Ethernet controller" "Realtek Semiconductor Co., Ltd." "RTL8111/8168/8411" -r15 -p00 "ASUSTeK" "Device 8677"
