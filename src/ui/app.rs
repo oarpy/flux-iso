@@ -78,6 +78,9 @@ pub struct App {
     pub allow_real_install: bool,
     /// An install failed in this run and none finished since: quitting is exit 4 even after Retry.
     pub install_failed: bool,
+    /// Every PARTUUID the engine erased in this session; handed to the next run so a Retry still removes the
+    /// erased system's firmware entries.
+    pub erased_partuuids: Vec<String>,
 }
 
 impl App {
@@ -108,6 +111,7 @@ impl App {
             install: install::State::default(),
             allow_real_install: false,
             install_failed: false,
+            erased_partuuids: Vec::new(),
         };
         if let Some(plan) = loaded {
             app.lang = i18n::lang_for(&plan.locale);
@@ -186,6 +190,13 @@ impl App {
         match p {
             Progress::Failed(_) => self.install_failed = true,
             Progress::Done(_) => self.install_failed = false,
+            Progress::Erased(ref ids) => {
+                for id in ids {
+                    if !self.erased_partuuids.contains(id) {
+                        self.erased_partuuids.push(id.clone());
+                    }
+                }
+            }
             _ => {}
         }
         if let Some(screen) = install::apply(&mut self.install, p) {

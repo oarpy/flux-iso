@@ -1,8 +1,11 @@
 //! Step 11: boot loader and firmware boot entries.
 
+use crate::engine::TARGET;
 use crate::engine::exec::FileBody;
 use crate::engine::job::{Job, StepError, StepResult};
 use crate::engine::layout::{self, MODESET, RootRef, part, root_device};
+
+const DEFAULT_GRUB: &str = "/etc/default/grub";
 use crate::plan::Bootloader;
 use crate::probe::gpu::NvidiaSetup;
 
@@ -84,6 +87,10 @@ fn grub(job: &mut Job) -> StepResult {
     let plan = &job.ctx.plan;
     let luks = if plan.encrypt { Some(job.uuid(&part(&plan.system_disk, 2))?) } else { None };
     let line = layout::grub_cmdline_linux(luks.as_deref(), modeset(job));
+    // Checked before anything is installed: the line goes into a sed expression and a double-quoted shell value.
+    if line.contains(['"', '|', '\\', '&']) {
+        return Err(StepError(format!("unexpected character in the GRUB command line: {line}")));
+    }
     if line.contains(MODESET) {
         job.note("NVIDIA: nvidia_drm.modeset=1 added to the GRUB command line.");
     }
@@ -94,13 +101,36 @@ fn grub(job: &mut Job) -> StepResult {
         "--bootloader-id=GRUB",
         "--no-nvram",
     ])?;
+    // The fallback \EFI\BOOT\BOOTX64.EFI, for firmware that drops or ignores the entry created below.
+    job.chroot(&["grub-install", "--target=x86_64-efi", "--efi-directory=/boot", "--removable"])?;
     register(job, "\\EFI\\GRUB\\grubx64.efi")?;
-    if line.contains(['"', '|', '\\', '&']) {
-        return Err(StepError(format!("unexpected character in the GRUB command line: {line}")));
-    }
     let sed = format!("s|^GRUB_CMDLINE_LINUX=.*|GRUB_CMDLINE_LINUX=\"{line}\"|");
-    job.chroot(&["sed", "-i", "-e", &sed, "/etc/default/grub"])?;
+    job.chroot(&["sed", "-i", "-e", &sed, DEFAULT_GRUB])?;
+    ensure_cmdline(job, &line)?;
     job.chroot(&["grub-mkconfig", "-o", "/boot/grub/grub.cfg"])
+}
+
+/// Real mode: `sed` changes nothing when the file has no `GRUB_CMDLINE_LINUX=` line, and then an encrypted root
+/// never unlocks. Reads the file back and appends the line when it is missing (a later assignment wins).
+fn ensure_cmdline(job: &mut Job, line: &str) -> StepResult {
+    if job.sim() {
+        return Ok(());
+    }
+    let path = format!("{TARGET}{DEFAULT_GRUB}");
+    let wanted = format!("GRUB_CMDLINE_LINUX=\"{line}\"");
+    let Some(mut text) = job.read(&path) else {
+        return Err(StepError(format!("could not read {path} back after editing it")));
+    };
+    if text.lines().any(|l| l == wanted) {
+        return Ok(());
+    }
+    job.note(&format!("warning: {path} had no GRUB_CMDLINE_LINUX line for the edit; appending it."));
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(&wanted);
+    text.push('\n');
+    job.write(DEFAULT_GRUB, 0o644, FileBody::text(text))
 }
 
 #[cfg(test)]

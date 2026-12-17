@@ -14,11 +14,14 @@ pub fn run(job: &mut Job) -> StepResult {
         None => job.note("no log file to copy"),
     }
     job.run("umount", &["-R", TARGET])?;
+    job.mounted = false;
     if job.ctx.plan.encrypt {
         if job.ctx.plan.home_disk.is_some() {
             job.run("cryptsetup", &["close", LUKS_HOME])?;
+            job.opened.retain(|n| *n != LUKS_HOME);
         }
         job.run("cryptsetup", &["close", LUKS_ROOT])?;
+        job.opened.retain(|n| *n != LUKS_ROOT);
     }
     Ok(())
 }

@@ -166,6 +166,8 @@ pub trait Exec: Send {
     fn write_file(&mut self, path: &Path, mode: u32, body: &FileBody, log: &Log) -> Result<(), ExecError>;
     fn read(&self, path: &Path) -> Option<String>;
     fn exists(&self, path: &Path) -> bool;
+    /// Where the link `path` points (the device behind a `/dev/disk/by-id` link); `None` when it cannot be followed.
+    fn resolve(&self, path: &Path) -> Option<PathBuf>;
 }
 
 pub struct RealExec;
@@ -265,6 +267,10 @@ impl Exec for RealExec {
     fn exists(&self, path: &Path) -> bool {
         path.exists()
     }
+
+    fn resolve(&self, path: &Path) -> Option<PathBuf> {
+        std::fs::canonicalize(path).ok()
+    }
 }
 
 pub struct SimExec {
@@ -362,6 +368,15 @@ impl Exec for SimExec {
 
     fn exists(&self, path: &Path) -> bool {
         self.under_root(path).exists()
+    }
+
+    /// One level of link under the root, resolved lexically (the fixture's links point at devices it lacks).
+    fn resolve(&self, path: &Path) -> Option<PathBuf> {
+        let inside = self.under_root(path);
+        match std::fs::read_link(&inside) {
+            Ok(target) => Some(crate::probe::disks::resolve(path.parent()?, &target)),
+            Err(_) => inside.exists().then(|| path.to_path_buf()),
+        }
     }
 }
 
@@ -463,6 +478,24 @@ mod tests {
         let cmd = Cmd::new("sh", &["-c", "exec 0<&-; sleep 0.1"]).stdin(Secret::new(secret));
         let err = RealExec.run(&cmd, &log).unwrap_err();
         assert!(!err.to_string().contains("s3cr3t") && !log.text().contains("s3cr3t"));
+    }
+
+    #[test]
+    fn resolve_follows_disk_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let ids = dir.path().join("dev/disk/by-id");
+        std::fs::create_dir_all(&ids).unwrap();
+        std::os::unix::fs::symlink("../../sda", ids.join("ata-X")).unwrap();
+        std::fs::write(ids.join("plain"), "").unwrap();
+        let sim = SimExec::new(dir.path());
+        assert_eq!(sim.resolve(Path::new("/dev/disk/by-id/ata-X")), Some(PathBuf::from("/dev/sda")));
+        assert_eq!(sim.resolve(Path::new("/dev/disk/by-id/plain")), Some(PathBuf::from("/dev/disk/by-id/plain")));
+        assert_eq!(sim.resolve(Path::new("/dev/disk/by-id/absent")), None);
+        // Real mode follows the link on this machine.
+        std::fs::write(dir.path().join("dev/sda"), "").unwrap();
+        let real = RealExec.resolve(&ids.join("ata-X")).unwrap();
+        assert_eq!(real, std::fs::canonicalize(dir.path().join("dev/sda")).unwrap());
+        assert_eq!(RealExec.resolve(&ids.join("absent")), None);
     }
 
     #[test]

@@ -22,11 +22,24 @@ pub struct Job<'a> {
     pub secrets: &'a Secrets,
     pub exec: &'a mut dyn Exec,
     pub log: &'a Log,
-    /// PARTUUIDs (lowercase) of the partitions wiped from the plan's disks.
+    /// PARTUUIDs (lowercase) of the partitions wiped from the plan's disks, earlier runs' included.
     pub erased_partuuids: Vec<String>,
+    /// This run mounted the target at `/mnt` (and has not unmounted it since).
+    pub mounted: bool,
+    /// LUKS mapper names this run opened (and has not closed since), in opening order.
+    pub opened: Vec<&'static str>,
 }
 
-impl Job<'_> {
+impl<'a> Job<'a> {
+    pub fn new(ctx: &'a Ctx, secrets: &'a Secrets, exec: &'a mut dyn Exec, log: &'a Log) -> Job<'a> {
+        Job { ctx, secrets, exec, log, erased_partuuids: ctx.erased_partuuids.clone(), mounted: false, opened: vec![] }
+    }
+
+    /// Where the link `path` points, as the executor sees it.
+    pub fn resolve(&self, path: &str) -> Option<std::path::PathBuf> {
+        self.exec.resolve(Path::new(path))
+    }
+
     pub fn sim(&self) -> bool {
         self.exec.mode() == ExecMode::Simulation
     }

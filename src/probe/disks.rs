@@ -185,7 +185,7 @@ pub fn parse(lsblk_json: &str, links: &[(PathBuf, PathBuf)], swaps: &str) -> Res
 }
 
 /// Lexically resolves `target` against `base` (a directory), dropping `.` and applying `..`.
-fn resolve(base: &Path, target: &Path) -> PathBuf {
+pub fn resolve(base: &Path, target: &Path) -> PathBuf {
     let mut out = if target.is_absolute() { PathBuf::from("/") } else { base.to_path_buf() };
     for c in target.components() {
         match c {

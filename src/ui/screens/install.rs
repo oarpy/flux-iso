@@ -113,6 +113,7 @@ pub fn apply(state: &mut State, p: Progress) -> Option<Screen> {
             }
         }
         Progress::Finished(step, took) => state.steps[step.index()] = StepState::Done(took),
+        Progress::Erased(_) => {}
         Progress::Failed(failure) => {
             state.steps[failure.step.index()] = StepState::Failed;
             state.current = Some(failure.step);

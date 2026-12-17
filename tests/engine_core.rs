@@ -103,6 +103,9 @@ impl Exec for FakeReal {
     fn exists(&self, p: &Path) -> bool {
         self.0.exists(p)
     }
+    fn resolve(&self, p: &Path) -> Option<std::path::PathBuf> {
+        self.0.resolve(p)
+    }
 }
 
 #[test]
@@ -181,8 +184,7 @@ fn partuuids_are_remembered_lowercase() {
     let mut exec = SimExec::new(dir.path())
         .with_outputs(HashMap::from([(format!("lsblk -nro PARTUUID {SYS}"), "\nABCD-01\nEF-02\n".to_string())]));
     let log = Log::memory();
-    let mut job =
-        flux_iso::engine::job::Job { ctx: &c, secrets: &s, exec: &mut exec, log: &log, erased_partuuids: vec![] };
+    let mut job = flux_iso::engine::job::Job::new(&c, &s, &mut exec, &log);
     flux_iso::engine::steps::storage::partition(&mut job).unwrap();
     assert_eq!(job.erased_partuuids, vec!["abcd-01", "ef-02"]);
 }
@@ -200,8 +202,10 @@ fn a_failing_step_cleans_up_and_reports() {
     assert!(err.error.contains("mkfs.btrfs"));
     let recs: Vec<String> = exec.records().iter().map(Record::render).collect();
     assert!(!recs.iter().any(|r| r.starts_with("$ mount")));
-    let tail: Vec<&str> = recs[recs.len() - 3..].iter().map(String::as_str).collect();
-    assert_eq!(tail, ["$ umount -R /mnt", "$ cryptsetup close flux-home", "$ cryptsetup close flux-root"]);
+    // Nothing was mounted yet, so only the volumes this run opened are closed.
+    let tail: Vec<&str> = recs[recs.len() - 2..].iter().map(String::as_str).collect();
+    assert_eq!(tail, ["$ cryptsetup close flux-home", "$ cryptsetup close flux-root"]);
+    assert!(!recs.iter().any(|r| r.starts_with("$ umount")));
     drop(tx);
     let events: Vec<Progress> = rx.iter().collect();
     assert_eq!(events.first(), Some(&Progress::Started(Step::Preflight)));
@@ -317,8 +321,7 @@ fn real_mode_empty_genfstab_fails() {
         SimExec::new(FixtureRoot.path()).with_outputs(HashMap::from([("genfstab -U /mnt".into(), "  \n".into())])),
     );
     let log = Log::memory();
-    let mut job =
-        flux_iso::engine::job::Job { ctx: &c, secrets: &s, exec: &mut exec, log: &log, erased_partuuids: vec![] };
+    let mut job = flux_iso::engine::job::Job::new(&c, &s, &mut exec, &log);
     let err = flux_iso::engine::steps::base::fstab(&mut job).unwrap_err();
     assert!(err.0.contains("genfstab produced nothing"));
     assert!(!exec.0.transcript().contains("> /mnt/etc/fstab"));
@@ -580,8 +583,7 @@ fn flux_step_real_mode_needs_the_flux_dir() {
     let (c, s) = (flux_ctx(&p), secrets(&p));
     let mut exec = FakeReal(SimExec::new(dir.path()));
     let log = Log::memory();
-    let mut job =
-        flux_iso::engine::job::Job { ctx: &c, secrets: &s, exec: &mut exec, log: &log, erased_partuuids: vec![] };
+    let mut job = flux_iso::engine::job::Job::new(&c, &s, &mut exec, &log);
     let err = flux_iso::engine::steps::flux::flux(&mut job).unwrap_err();
     assert!(err.0.contains("/usr/share/flux-iso/flux"), "{}", err.0);
     assert!(!exec.0.transcript().contains("cp -a"));
@@ -610,4 +612,430 @@ fn an_invalid_plan_stops_at_preflight_before_touching_disks() {
         assert!(err.error.contains("not valid"), "{}", err.error);
         assert!(!t.contains("wipefs") && !t.contains("sgdisk"), "{t}");
     }
+}
+
+// ---- Final-review fixes (I1–I6 and two deferred minors) ----
+
+/// Records like `SimExec` (reads and links come from its root) and reports Real or Simulation mode. A command whose
+/// display is exactly a key of `fail` fails that many times (`usize::MAX`: always), then succeeds.
+struct Scripted {
+    sim: SimExec,
+    real: bool,
+    fail: HashMap<String, usize>,
+}
+
+impl Scripted {
+    fn new(root: &Path, real: bool) -> Scripted {
+        Scripted { sim: SimExec::new(root), real, fail: HashMap::new() }
+    }
+    fn outputs(mut self, outputs: &[(&str, &str)]) -> Scripted {
+        let map = outputs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        self.sim = self.sim.with_outputs(map);
+        self
+    }
+    fn failing(mut self, cmd: &str, times: usize) -> Scripted {
+        self.fail.insert(cmd.to_string(), times);
+        self
+    }
+    fn transcript(&self) -> String {
+        self.sim.transcript()
+    }
+}
+
+impl Exec for Scripted {
+    fn mode(&self) -> ExecMode {
+        if self.real { ExecMode::Real } else { ExecMode::Simulation }
+    }
+    fn run(&mut self, cmd: &Cmd, log: &Log) -> Result<(), ExecError> {
+        self.sim.run(cmd, log)?;
+        match self.fail.get_mut(&cmd.display()) {
+            Some(n) if *n > 0 => {
+                *n = n.saturating_sub(if *n == usize::MAX { 0 } else { 1 });
+                Err(ExecError::Failed { cmd: cmd.display(), code: Some(1) })
+            }
+            _ => Ok(()),
+        }
+    }
+    fn output(&mut self, cmd: &Cmd, log: &Log) -> Result<String, ExecError> {
+        self.sim.output(cmd, log)
+    }
+    fn write_file(&mut self, p: &Path, m: u32, b: &FileBody, log: &Log) -> Result<(), ExecError> {
+        self.sim.write_file(p, m, b, log)
+    }
+    fn read(&self, p: &Path) -> Option<String> {
+        self.sim.read(p)
+    }
+    fn exists(&self, p: &Path) -> bool {
+        self.sim.exists(p)
+    }
+    fn resolve(&self, p: &Path) -> Option<std::path::PathBuf> {
+        self.sim.resolve(p)
+    }
+}
+
+const REAL_COMMANDS: [&str; 19] = [
+    "wipefs",
+    "sgdisk",
+    "partprobe",
+    "udevadm",
+    "mkfs.fat",
+    "pacstrap",
+    "genfstab",
+    "arch-chroot",
+    "blkid",
+    "mount",
+    "umount",
+    "efibootmgr",
+    "lsblk",
+    "mkfs.btrfs",
+    "btrfs",
+    "mkfs.ext4",
+    "cryptsetup",
+    "pacman-key",
+    "pacman",
+];
+
+/// A fake live system where a real-mode preflight passes: every command on `PATH`, the plan's disks linked to
+/// `/dev/nvme0n1` and `/dev/sda`, their new partition links present, and nothing at `/mnt`.
+fn real_root() -> tempfile::TempDir {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    std::fs::create_dir_all(r.join("bin")).unwrap();
+    for c in REAL_COMMANDS {
+        let p = r.join("bin").join(c);
+        std::fs::write(&p, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::fs::create_dir_all(r.join("dev/disk/by-id")).unwrap();
+    std::fs::create_dir_all(r.join("dev/mapper")).unwrap();
+    symlink("../../nvme0n1", r.join(SYS.trim_start_matches('/'))).unwrap();
+    symlink("../../sda", r.join(HOME.trim_start_matches('/'))).unwrap();
+    for p in [format!("{SYS}-part1"), format!("{SYS}-part2"), format!("{HOME}-part1")] {
+        std::fs::write(r.join(p.trim_start_matches('/')), "").unwrap();
+    }
+    std::fs::create_dir_all(r.join("proc")).unwrap();
+    std::fs::write(
+        r.join("proc/mounts"),
+        "proc /proc proc rw 0 0\n/dev/loop0 /run/archiso/airootfs squashfs ro 0 0\n/dev/sdc1 /mnt2 vfat rw 0 0\n",
+    )
+    .unwrap();
+    dir
+}
+
+/// The plan's context on the fake live system of `real_root`: system disk `/dev/nvme0n1`, home `/dev/sda`.
+fn real_ctx(p: &Plan, root: &Path) -> Ctx {
+    let mut inv = inventory_for(p);
+    inv.disks[0].dev = "/dev/nvme0n1".into();
+    if inv.disks.len() > 1 {
+        inv.disks[1].dev = "/dev/sda".into();
+    }
+    let facts = Facts { path: root.join("bin").display().to_string(), ..facts(true) };
+    Ctx::new(p.clone(), &inv, "/flux".into(), "/firstboot".into(), facts)
+}
+
+fn grub_plan() -> Plan {
+    let mut p = plan();
+    p.bootloader = Bootloader::Grub;
+    p
+}
+
+const SYS_LUKS_LINE: &str = "GRUB_CMDLINE_LINUX=\"rd.luks.name=SIMULATED-UUID-nvme-SYS-part2=flux-root\"";
+
+fn grub_in_real_mode(default_grub: Option<&str>) -> (Result<(), String>, String) {
+    let dir = real_root();
+    if let Some(text) = default_grub {
+        std::fs::create_dir_all(dir.path().join("mnt/etc/default")).unwrap();
+        std::fs::write(dir.path().join("mnt/etc/default/grub"), text).unwrap();
+    }
+    let p = grub_plan();
+    let (c, s) = (real_ctx(&p, dir.path()), secrets(&p));
+    let mut exec = Scripted::new(dir.path(), true);
+    let log = Log::memory();
+    let mut job = flux_iso::engine::job::Job::new(&c, &s, &mut exec, &log);
+    let res = flux_iso::engine::steps::boot::bootloader(&mut job).map_err(|e| e.0);
+    (res, exec.transcript())
+}
+
+#[test]
+fn i1_grub_cmdline_line_missing_after_sed_is_appended() {
+    let (res, t) = grub_in_real_mode(Some("GRUB_DEFAULT=0\nGRUB_TIMEOUT=5"));
+    assert!(res.is_ok(), "{res:?}\n{t}");
+    let written =
+        format!("> /mnt/etc/default/grub (0644)\n    | GRUB_DEFAULT=0\n    | GRUB_TIMEOUT=5\n    | {SYS_LUKS_LINE}");
+    in_order(
+        &t,
+        &[
+            "$ arch-chroot /mnt sed -i -e".into(),
+            written,
+            "$ arch-chroot /mnt grub-mkconfig -o /boot/grub/grub.cfg".into(),
+        ],
+    );
+}
+
+#[test]
+fn i1_grub_cmdline_line_present_is_left_alone() {
+    let (res, t) = grub_in_real_mode(Some(&format!("GRUB_DEFAULT=0\n{SYS_LUKS_LINE}\n")));
+    assert!(res.is_ok(), "{res:?}\n{t}");
+    assert!(!t.contains("> /mnt/etc/default/grub"), "{t}");
+    assert!(t.contains("grub-mkconfig"));
+}
+
+#[test]
+fn i1_unreadable_default_grub_fails_before_grub_mkconfig() {
+    let (res, t) = grub_in_real_mode(None);
+    let err = res.unwrap_err();
+    assert!(err.contains("/mnt/etc/default/grub"), "{err}");
+    assert!(!t.contains("grub-mkconfig"), "{t}");
+}
+
+#[test]
+fn i1_bad_character_is_refused_before_grub_install() {
+    let p = grub_plan();
+    let c = ctx(p.clone(), true);
+    let s = secrets(&p);
+    let mut exec = Scripted::new(FixtureRoot.path(), false)
+        .outputs(&[(&format!("blkid -s UUID -o value {SYS}-part2"), "bad\"uuid\n")]);
+    let log = Log::memory();
+    let mut job = flux_iso::engine::job::Job::new(&c, &s, &mut exec, &log);
+    let err = flux_iso::engine::steps::boot::bootloader(&mut job).unwrap_err();
+    assert!(err.0.contains("unexpected character"), "{}", err.0);
+    let t = exec.transcript();
+    assert!(!t.contains("grub-install") && !t.contains("efibootmgr --create"), "{t}");
+}
+
+#[test]
+fn i2_grub_also_installs_the_removable_fallback_loader() {
+    let t = sim(&grub_plan(), None);
+    in_order(
+        &t,
+        &[
+            "$ arch-chroot /mnt grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=GRUB --no-nvram\n"
+                .into(),
+            "$ arch-chroot /mnt grub-install --target=x86_64-efi --efi-directory=/boot --removable\n".into(),
+            "$ efibootmgr --create".into(),
+        ],
+    );
+}
+
+fn partition_in_real_mode(exec: Scripted, root: &Path) -> (Result<(), String>, String) {
+    let p = plan();
+    let (c, s) = (real_ctx(&p, root), secrets(&p));
+    let mut exec = exec;
+    let log = Log::memory();
+    let mut job = flux_iso::engine::job::Job::new(&c, &s, &mut exec, &log);
+    let res = flux_iso::engine::steps::storage::partition(&mut job).map_err(|e| e.0);
+    (res, exec.transcript())
+}
+
+fn lsblk_types(sys: &'static str, home: &'static str) -> [(String, &'static str); 2] {
+    [(format!("lsblk -nro TYPE {SYS}"), sys), (format!("lsblk -nro TYPE {HOME}"), home)]
+}
+
+fn with_types(exec: Scripted, types: [(String, &'static str); 2]) -> Scripted {
+    let owned: Vec<(String, &str)> = types.to_vec();
+    let refs: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    exec.outputs(&refs)
+}
+
+#[test]
+fn i3_partprobe_that_keeps_failing_fails_the_step_in_real_mode() {
+    let dir = real_root();
+    let exec = with_types(
+        Scripted::new(dir.path(), true).failing(&format!("partprobe {SYS}"), usize::MAX),
+        lsblk_types("disk\npart\npart\n", "disk\npart\n"),
+    );
+    let (res, t) = partition_in_real_mode(exec, dir.path());
+    let err = res.unwrap_err();
+    assert!(err.contains("partprobe") || err.contains("partition table"), "{err}");
+    assert_eq!(t.lines().filter(|l| *l == format!("$ partprobe {SYS}")).count(), 3, "{t}");
+    assert!(!t.contains(&format!("wipefs --all --force {HOME}")), "{t}");
+}
+
+#[test]
+fn i3_partprobe_that_recovers_on_a_retry_is_accepted() {
+    let dir = real_root();
+    let exec = with_types(
+        Scripted::new(dir.path(), true).failing(&format!("partprobe {SYS}"), 2),
+        lsblk_types("disk\npart\npart\n", "disk\npart\n"),
+    );
+    let (res, t) = partition_in_real_mode(exec, dir.path());
+    assert!(res.is_ok(), "{res:?}\n{t}");
+    assert_eq!(t.lines().filter(|l| *l == format!("$ partprobe {SYS}")).count(), 3, "{t}");
+}
+
+#[test]
+fn i3_stale_partitions_in_the_kernel_fail_the_step() {
+    let dir = real_root();
+    // The kernel still lists the old table's three partitions.
+    let exec = with_types(Scripted::new(dir.path(), true), lsblk_types("disk\npart\npart\npart\n", "disk\npart\n"));
+    let (res, t) = partition_in_real_mode(exec, dir.path());
+    let err = res.unwrap_err();
+    assert!(err.contains("3") && err.contains("2"), "{err}");
+    assert!(!t.contains(&format!("wipefs --all --force {HOME}")), "{t}");
+}
+
+#[test]
+fn i3_simulation_still_continues_after_a_partprobe_failure() {
+    let p = plan();
+    let c = ctx(p.clone(), true);
+    let mut exec = Scripted::new(FixtureRoot.path(), false).failing(&format!("partprobe {SYS}"), usize::MAX);
+    let res = run(&c, &secrets(&p), &mut exec, &Log::memory(), None);
+    assert!(res.is_ok(), "{res:?}");
+}
+
+fn preflight_in_real_mode(edit: impl FnOnce(&Path)) -> (Result<(), String>, String) {
+    let dir = real_root();
+    edit(dir.path());
+    let p = plan();
+    let (c, s) = (real_ctx(&p, dir.path()), secrets(&p));
+    let mut exec = Scripted::new(dir.path(), true);
+    let log = Log::memory();
+    let res = run(&c, &s, &mut exec, &log, None).map(|_| ()).map_err(|f| format!("{:?}: {}", f.step, f.error));
+    (res, exec.transcript())
+}
+
+#[test]
+fn i4_preflight_refuses_a_busy_mnt_and_cleanup_leaves_it_alone() {
+    for mounts in ["/dev/sdc1 /mnt vfat rw 0 0\n", "/dev/sdc1 /mnt/backup vfat rw 0 0\n"] {
+        let (res, t) = preflight_in_real_mode(|r| std::fs::write(r.join("proc/mounts"), mounts).unwrap());
+        let err = res.unwrap_err();
+        assert!(err.starts_with("Preflight: ") && err.contains("/mnt"), "{err}");
+        assert!(!t.contains("umount") && !t.contains("cryptsetup") && !t.contains("wipefs"), "{t}");
+    }
+}
+
+#[test]
+fn i4_preflight_refuses_leftover_mappers() {
+    for name in ["flux-root", "flux-home"] {
+        let (res, t) = preflight_in_real_mode(|r| std::fs::write(r.join("dev/mapper").join(name), "").unwrap());
+        let err = res.unwrap_err();
+        assert!(err.starts_with("Preflight: ") && err.contains(&format!("/dev/mapper/{name}")), "{err}");
+        assert!(!t.contains("cryptsetup close") && !t.contains("wipefs"), "{t}");
+    }
+}
+
+#[test]
+fn i4_clean_live_system_passes_preflight() {
+    // Fails later (the fake system has no partition types to list), but never at preflight.
+    let (res, _) = preflight_in_real_mode(|_| {});
+    assert!(!res.as_ref().is_err_and(|e| e.starts_with("Preflight")), "{res:?}");
+}
+
+#[test]
+fn i4_cleanup_undoes_only_what_this_run_did() {
+    let p = plan();
+    let c = ctx(p.clone(), true);
+    // Format fails: both volumes were opened by this run, nothing was mounted.
+    let mut exec = SimExec::new(FixtureRoot.path()).fail_on("mkfs.btrfs");
+    run(&c, &secrets(&p), &mut exec, &Log::memory(), None).unwrap_err();
+    let t = exec.transcript();
+    assert!(!t.contains("umount"), "{t}");
+    assert!(t.ends_with("$ cryptsetup close flux-home\n$ cryptsetup close flux-root"), "{t}");
+    // luksFormat of /home fails: only the root volume is open.
+    let mut exec = SimExec::new(FixtureRoot.path())
+        .fail_on(&format!("cryptsetup luksFormat --type luks2 --batch-mode --key-file=- {HOME}"));
+    run(&c, &secrets(&p), &mut exec, &Log::memory(), None).unwrap_err();
+    let t = exec.transcript();
+    assert!(!t.contains("umount") && !t.contains("close flux-home"), "{t}");
+    assert!(t.ends_with("$ cryptsetup close flux-root"), "{t}");
+    // Partitioning fails: nothing to undo.
+    let mut exec = SimExec::new(FixtureRoot.path()).fail_on("sgdisk --zap-all");
+    run(&c, &secrets(&p), &mut exec, &Log::memory(), None).unwrap_err();
+    let t = exec.transcript();
+    assert!(!t.contains("umount") && !t.contains("cryptsetup close"), "{t}");
+}
+
+#[test]
+fn i5_pacstrap_names_mkinitcpio() {
+    for distro in [Distro::Arch, Distro::Cachyos] {
+        let mut p = plan();
+        p.distro = distro;
+        let t = sim(&p, None);
+        let line = t.lines().find(|l| l.starts_with("$ pacstrap")).unwrap();
+        assert!(line.split(' ').any(|w| w == "mkinitcpio"), "{line}");
+    }
+}
+
+#[test]
+fn deferred_failed_second_visudo_removes_the_real_sudoers_file() {
+    let p = arch_ext4(Bootloader::SystemdBoot);
+    let c = ctx(p.clone(), true);
+    let mut exec =
+        Scripted::new(FixtureRoot.path(), false).failing("arch-chroot /mnt visudo -cf /etc/sudoers.d/10-wheel", 1);
+    let err = run(&c, &secrets(&p), &mut exec, &Log::memory(), None).unwrap_err();
+    assert_eq!(err.step, Step::Users);
+    in_order(
+        &exec.transcript(),
+        &[
+            "$ arch-chroot /mnt visudo -cf /etc/sudoers.d/10-wheel\n".into(),
+            "$ arch-chroot /mnt rm -f /etc/sudoers.d/10-wheel /etc/sudoers.d/10-wheel.tmp".into(),
+        ],
+    );
+}
+
+#[test]
+fn i6_wipe_refuses_a_link_that_leads_to_another_disk_in_real_mode() {
+    let dir = real_root();
+    let link = dir.path().join(SYS.trim_start_matches('/'));
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink("../../sdb", &link).unwrap();
+    let exec = with_types(Scripted::new(dir.path(), true), lsblk_types("disk\npart\npart\n", "disk\npart\n"));
+    let (res, t) = partition_in_real_mode(exec, dir.path());
+    let err = res.unwrap_err();
+    assert!(err.contains("/dev/sdb") && err.contains("/dev/nvme0n1") && err.contains("nothing was erased"), "{err}");
+    assert!(!t.contains("wipefs") && !t.contains("sgdisk") && !t.contains("lsblk"), "{t}");
+}
+
+#[test]
+fn i6_wipe_accepts_the_link_of_the_disk_shown() {
+    let dir = real_root();
+    let exec = with_types(Scripted::new(dir.path(), true), lsblk_types("disk\npart\npart\n", "disk\npart\n"));
+    let (res, t) = partition_in_real_mode(exec, dir.path());
+    assert!(res.is_ok(), "{res:?}\n{t}");
+    in_order(&t, &[format!("$ wipefs --all --force {SYS}"), format!("$ wipefs --all --force {HOME}")]);
+}
+
+#[test]
+fn deferred_a_retry_still_removes_the_firmware_entries_of_the_first_erased_system() {
+    let p = arch_ext4(Bootloader::SystemdBoot);
+    let mut c = ctx(p.clone(), true);
+    // The first run erased the old system (0a1b-02); this run only finds the first run's partition (ffee-01).
+    c.erased_partuuids = vec!["0a1b-02".into()];
+    let mut exec = SimExec::new(FixtureRoot.path()).with_outputs(HashMap::from([
+        (format!("lsblk -nro PARTUUID {SYS}"), "FFEE-01\n0a1b-02\n".to_string()),
+        (
+            "efibootmgr -v".to_string(),
+            "Boot0001* Old\tHD(1,GPT,0a1b-02,0x800)\nBoot0003* First try\tHD(1,GPT,ffee-01,0x800)\nBoot0004* USB\tHD(1,GPT,9999,0x800)\n".to_string(),
+        ),
+    ]));
+    let (tx, rx) = channel();
+    run(&c, &secrets(&p), &mut exec, &Log::memory(), Some(&tx)).unwrap();
+    drop(tx);
+    let t = exec.transcript();
+    assert!(t.contains("$ efibootmgr --bootnum 0001 --delete-bootnum"), "{t}");
+    assert!(t.contains("$ efibootmgr --bootnum 0003 --delete-bootnum"), "{t}");
+    assert!(!t.contains("--bootnum 0004"), "{t}");
+    let events: Vec<Progress> = rx.iter().collect();
+    let erased = events.iter().find_map(|e| if let Progress::Erased(v) = e { Some(v.clone()) } else { None });
+    assert_eq!(erased, Some(vec!["0a1b-02".to_string(), "ffee-01".to_string()]));
+    let at = |want: &dyn Fn(&Progress) -> bool| events.iter().position(want).unwrap();
+    assert!(at(&|e| matches!(e, Progress::Erased(_))) < at(&|e| matches!(e, Progress::Finished(Step::Partition, _))));
+}
+
+#[test]
+fn deferred_erased_partuuids_reach_the_app_even_when_partitioning_fails() {
+    let p = plan();
+    let c = ctx(p.clone(), true);
+    let mut exec = SimExec::new(FixtureRoot.path())
+        .with_outputs(HashMap::from([(format!("lsblk -nro PARTUUID {SYS}"), "aa-01\n".to_string())]))
+        .fail_on(&format!("sgdisk --zap-all {HOME}"));
+    let (tx, rx) = channel();
+    let err = run(&c, &secrets(&p), &mut exec, &Log::memory(), Some(&tx)).unwrap_err();
+    drop(tx);
+    assert_eq!(err.step, Step::Partition);
+    let events: Vec<Progress> = rx.iter().collect();
+    let n = events.len();
+    assert_eq!(events[n - 2], Progress::Erased(vec!["aa-01".into()]));
+    assert!(matches!(events[n - 1], Progress::Failed(_)));
 }

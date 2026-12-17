@@ -118,6 +118,9 @@ pub struct Ctx {
     pub facts: Facts,
     /// What the plan was validated against; `Ctx::new` always sets it.
     pub inventory: Option<Inventory>,
+    /// PARTUUIDs erased by earlier runs of this session (a Retry wipes the disks again, but the old system's firmware
+    /// entries still name these).
+    pub erased_partuuids: Vec<String>,
 }
 
 impl Ctx {
@@ -132,6 +135,7 @@ impl Ctx {
             firstboot_dir,
             facts,
             inventory: Some(inv.clone()),
+            erased_partuuids: vec![],
         }
     }
 }
@@ -162,6 +166,8 @@ pub enum Progress {
     Started(Step),
     Line(String),
     Finished(Step, Duration),
+    /// Every PARTUUID erased so far, earlier runs included; sent once partitioning ends, so a Retry keeps them.
+    Erased(Vec<String>),
     Failed(Failure),
     Done(Duration),
 }
@@ -172,16 +178,18 @@ fn send(tx: Option<&Sender<Progress>>, p: Progress) {
     }
 }
 
-/// Unmounts the target and closes the LUKS volumes (`/home` first); errors are only logged.
+/// Undoes what this run did and nothing else: unmounts the target if this run mounted it, then closes the LUKS
+/// volumes this run opened (last opened first); errors are only logged.
 fn cleanup(job: &mut Job) {
     job.note("Cleaning up after the failure.");
     let sim = job.sim();
-    if (sim || job.read("/proc/mounts").is_some_and(|m| m.contains(&format!(" {TARGET} "))))
+    if job.mounted
+        && (sim || job.read("/proc/mounts").is_some_and(|m| m.contains(&format!(" {TARGET} "))))
         && let Err(e) = job.run("umount", &["-R", TARGET])
     {
         job.note(&format!("cleanup: {}", e.0));
     }
-    for name in [LUKS_HOME, LUKS_ROOT] {
+    for name in job.opened.clone().into_iter().rev() {
         if (sim || job.exists(&format!("/dev/mapper/{name}")))
             && let Err(e) = job.run("cryptsetup", &["close", name])
         {
@@ -206,7 +214,7 @@ pub fn run(
     tx: Option<&Sender<Progress>>,
 ) -> Result<(), Failure> {
     let total = Instant::now();
-    let mut job = Job { ctx, secrets, exec, log, erased_partuuids: vec![] };
+    let mut job = Job::new(ctx, secrets, exec, log);
     for step in Step::ALL {
         log.line(&format!("== [{}/{}] {} ==", step.index() + 1, Step::ALL.len(), step.id()));
         send(tx, Progress::Started(step));
@@ -214,6 +222,9 @@ pub fn run(
         // A panic is a failed step like any other: the machine still gets cleaned up and the screen still told.
         let result = catch_unwind(AssertUnwindSafe(|| steps::step_fn(step)(&mut job)))
             .unwrap_or_else(|p| Err(job::StepError(format!("the installer panicked: {}", panic_text(p.as_ref())))));
+        if step == Step::Partition {
+            send(tx, Progress::Erased(job.erased_partuuids.clone()));
+        }
         match result {
             Ok(()) => send(tx, Progress::Finished(step, started.elapsed())),
             Err(e) => {

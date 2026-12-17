@@ -51,6 +51,14 @@ fn language(opts: &Options, env: &dyn Fn(&str) -> Option<String>) -> Result<Lang
 /// without touching the system.
 pub fn build_app(opts: &Options, mode: Mode, runner: &dyn Runner) -> Result<App, Failure> {
     let lang = language(opts, &|k| std::env::var(k).ok())?;
+    // `--root` reads disk links from another tree while `lsblk` and the engine see this machine: the disk shown
+    // could differ from the disk erased.
+    if mode == Mode::Real && opts.root != Path::new("/") {
+        return Err(Failure {
+            message: format!("--root {} is for development only; add --dry-run to use it", opts.root.display()),
+            code: EXIT_PLAN,
+        });
+    }
     let loaded = match &opts.plan {
         Some(path) => Some(
             Plan::load(path).map_err(|e| Failure { message: format!("{}: {e}", path.display()), code: EXIT_PLAN })?,
@@ -141,7 +149,7 @@ pub fn start_install(
         online: env.runner.online(),
         path: std::env::var("PATH").unwrap_or_default(),
     };
-    let (ctx, engine_secrets) = match prepare_install(opts, app.mode, &fresh, &plan, &secrets, facts) {
+    let (mut ctx, engine_secrets) = match prepare_install(opts, app.mode, &fresh, &plan, &secrets, facts) {
         Ok(ready) => ready,
         Err(_) => {
             app.inv = fresh;
@@ -165,6 +173,8 @@ pub fn start_install(
     } else {
         Box::new(SimExec::new(&opts.root).with_delay(env.delay))
     };
+    // A retry wipes the disks again; the firmware entries of the system erased the first time still go.
+    ctx.erased_partuuids = app.erased_partuuids.clone();
     app.inv = fresh;
     // The engine has its own copy; asking again is how a retry gets them.
     app.secrets = SecretsInput::default();
@@ -389,5 +399,24 @@ mod tests {
         let f = build_app(&opts, Mode::Simulation(mode::SimReason::DryRunFlag), &NoRunner).err().unwrap();
         assert_eq!(f.code, 2);
         assert!(f.message.contains("nope.json"));
+    }
+
+    #[test]
+    fn real_mode_refuses_another_root_before_the_machine_is_read() {
+        struct NoRunner;
+        impl Runner for NoRunner {
+            fn output(&self, _: &str, _: &[&str]) -> std::io::Result<String> {
+                panic!("the machine must not be read");
+            }
+            fn online(&self) -> bool {
+                panic!("the machine must not be read");
+            }
+        }
+        for root in ["/tmp/fixture", "relative", "/tmp/.."] {
+            let opts = Options { root: root.into(), lang: Some("en".into()), ..Options::default() };
+            let f = build_app(&opts, Mode::Real, &NoRunner).err().unwrap();
+            assert_eq!(f.code, 2, "{root}");
+            assert!(f.message.contains("--root") && f.message.contains("--dry-run"), "{}", f.message);
+        }
     }
 }

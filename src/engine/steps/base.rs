@@ -14,6 +14,8 @@ const LIVE_CONF: &str = "/etc/pacman.conf";
 pub fn packages(ctx: &Ctx) -> Vec<String> {
     let plan = &ctx.plan;
     let mut list: Vec<&str> = distro::base_packages(plan.distro).to_vec();
+    // Named, so `pacstrap` never picks another `initramfs` provider: step 9 runs `mkinitcpio -P`.
+    list.push("mkinitcpio");
     list.push("dosfstools");
     list.push(match plan.filesystem {
         Filesystem::Ext4 => "e2fsprogs",
@@ -155,6 +157,7 @@ mod tests {
             firstboot_dir: "/firstboot".into(),
             facts: Facts { root: true, live_iso: true, uefi: true, online: true, path: String::new() },
             inventory: None,
+            erased_partuuids: vec![],
         }
     }
 
@@ -178,6 +181,7 @@ mod tests {
                 "networkmanager",
                 "nano",
                 "man-db",
+                "mkinitcpio",
                 "dosfstools",
                 "e2fsprogs",
                 "intel-ucode",

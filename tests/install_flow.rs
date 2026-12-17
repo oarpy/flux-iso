@@ -333,6 +333,9 @@ impl Exec for PanickyExec {
     fn exists(&self, path: &Path) -> bool {
         self.0.exists(path)
     }
+    fn resolve(&self, path: &Path) -> Option<PathBuf> {
+        self.0.resolve(path)
+    }
 }
 
 #[test]
@@ -349,4 +352,24 @@ fn a_panicking_step_is_a_failed_step_and_the_cleanup_still_runs() {
     assert!(matches!(events.last(), Some(Progress::Failed(f)) if f.step == Step::Packages));
     let transcript = exec.0.transcript();
     assert!(transcript.contains("umount -R /mnt") && transcript.contains("cryptsetup close flux-home"), "{transcript}");
+}
+
+#[test]
+fn erased_partuuids_survive_a_retry_and_reach_the_next_run() {
+    let logs = tempfile::tempdir().unwrap();
+    let runner = fixture_runner(LSBLK_TWO_DISKS);
+    let mut a = app(SIM);
+    a.begin_install(None);
+    a.on_progress(Progress::Erased(vec!["old-1".into(), "old-2".into()]));
+    a.on_progress(Progress::Failed(engine::Failure { step: Step::Packages, error: "boom".into() }));
+    run::retry(&mut a);
+    a.on_progress(Progress::Erased(vec!["old-2".into(), "new-1".into()]));
+    assert_eq!(a.erased_partuuids, ["old-1", "old-2", "new-1"]);
+
+    let secrets = secrets_input("hunter22");
+    a.secrets = secrets.clone();
+    let rx = run::start_install(&mut a, &options(), &environment(&runner, logs.path()), fixture_plan(), secrets);
+    let rx = rx.expect("the engine starts");
+    let erased = rx.iter().find_map(|p| if let Progress::Erased(v) = p { Some(v) } else { None });
+    assert_eq!(erased.unwrap(), ["old-1", "old-2", "new-1"], "the engine starts from what earlier runs erased");
 }

@@ -1,7 +1,7 @@
 //! Checks before anything is changed.
 
 use crate::engine::job::{Job, StepError, StepResult};
-use crate::engine::{Ctx, exec::ExecMode};
+use crate::engine::{Ctx, LUKS_HOME, LUKS_ROOT, TARGET, exec::ExecMode};
 use crate::mode::{Mode, SimReason};
 use crate::plan::validate::validate_plan;
 use crate::plan::{Distro, Filesystem};
@@ -63,6 +63,30 @@ pub fn problems(ctx: &Ctx, has_command: &dyn Fn(&str) -> bool) -> Vec<String> {
     out
 }
 
+/// What already sits where the install goes: anything mounted at or below `/mnt`, and leftover LUKS mappers with
+/// the names the engine uses. `mounts` is `/proc/mounts` (`None`: unreadable).
+pub fn target_problems(mounts: Option<&str>, mapper_exists: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let mut out = Vec::new();
+    match mounts {
+        None => out.push("cannot read /proc/mounts to check that /mnt is free".to_string()),
+        Some(m) => {
+            let below = format!("{TARGET}/");
+            for point in m.lines().filter_map(|l| l.split_whitespace().nth(1)) {
+                if point == TARGET || point.starts_with(&below) {
+                    out.push(format!("something is mounted at {point}; unmount it first"));
+                }
+            }
+        }
+    }
+    for name in [LUKS_ROOT, LUKS_HOME] {
+        let path = format!("/dev/mapper/{name}");
+        if mapper_exists(&path) {
+            out.push(format!("{path} is already open; close it first"));
+        }
+    }
+    out
+}
+
 pub fn run(job: &mut Job) -> StepResult {
     let ctx = job.ctx;
     if let Some(inv) = &ctx.inventory {
@@ -74,7 +98,8 @@ pub fn run(job: &mut Job) -> StepResult {
             return Err(StepError(format!("the plan is not valid: {text}")));
         }
     }
-    let found = problems(ctx, &|c| on_path(&ctx.facts.path, c));
+    let mut found = problems(ctx, &|c| on_path(&ctx.facts.path, c));
+    found.extend(target_problems(job.read("/proc/mounts").as_deref(), &|p| job.exists(p)));
     if found.is_empty() {
         job.note("Preflight checks passed.");
     } else {
@@ -127,6 +152,7 @@ mod tests {
             firstboot_dir: "/fb".into(),
             facts: Facts { root: false, live_iso: false, uefi: false, online: false, path: String::new() },
             inventory: None,
+            erased_partuuids: vec![],
         }
     }
 
@@ -161,6 +187,25 @@ mod tests {
         let mut c = ctx(Filesystem::Btrfs, false, Distro::Arch);
         c.facts = Facts { root: true, live_iso: true, uefi: true, online: true, path: String::new() };
         assert!(problems(&c, &|_| true).is_empty());
+    }
+
+    #[test]
+    fn target_problems_cover_mnt_and_the_mappers() {
+        let none = |_: &str| false;
+        assert!(target_problems(Some("proc /proc proc rw 0 0\n/dev/sdc1 /mnt2 vfat rw 0 0\n"), &none).is_empty());
+        assert_eq!(
+            target_problems(Some("/dev/sdc1 /mnt vfat rw 0 0\n/dev/sdd1 /mnt/usb vfat rw 0 0\n"), &none),
+            ["something is mounted at /mnt; unmount it first", "something is mounted at /mnt/usb; unmount it first"]
+        );
+        assert_eq!(target_problems(None, &none), ["cannot read /proc/mounts to check that /mnt is free"]);
+        let both = |_: &str| true;
+        assert_eq!(
+            target_problems(Some(""), &both),
+            [
+                "/dev/mapper/flux-root is already open; close it first",
+                "/dev/mapper/flux-home is already open; close it first"
+            ]
+        );
     }
 
     #[test]

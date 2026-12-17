@@ -78,7 +78,10 @@ pub fn users(job: &mut Job) -> StepResult {
         return Err(e);
     }
     job.write(SUDOERS, 0o440, FileBody::text(SUDOERS_LINE))?;
-    job.chroot(&["visudo", "-cf", SUDOERS])?;
+    if let Err(e) = job.chroot(&["visudo", "-cf", SUDOERS]) {
+        let _ = job.chroot(&["rm", "-f", SUDOERS, SUDOERS_STAGING]);
+        return Err(e);
+    }
     job.chroot(&["rm", "-f", SUDOERS_STAGING])
 }
 
