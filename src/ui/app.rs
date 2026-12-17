@@ -1,7 +1,9 @@
 //! The wizard state machine: which screen is up, what has been chosen, and how keys move between steps.
 
-use super::screens::{self, apps, compositor, disk, disk_space, distro, locale, storage, timezone, user};
-use super::theme::{DIM, RULE, Theme};
+use super::screens::{
+    self, apps, compositor, confirm, disk, disk_space, distro, locale, storage, summary, timezone, user,
+};
+use super::theme::{RULE, Theme};
 use super::widgets::{HEADER_HEIGHT, header, key_bar, progress_bar, step_rail, too_small};
 use crate::i18n::{self, Lang, Strings};
 use crate::mode::Mode;
@@ -57,6 +59,8 @@ pub struct App {
     pub user: user::State,
     pub compositor: compositor::State,
     pub apps: apps::State,
+    pub summary: summary::State,
+    pub confirm: confirm::State,
 }
 
 impl App {
@@ -82,6 +86,8 @@ impl App {
             user: user::State::default(),
             compositor: compositor::State::default(),
             apps: apps::State::default(),
+            summary: summary::State::default(),
+            confirm: confirm::State::default(),
         };
         if let Some(plan) = loaded {
             app.lang = i18n::lang_for(&plan.locale);
@@ -114,7 +120,10 @@ impl App {
             StepId::User => user::enter(self),
             StepId::Compositor => compositor::enter(self),
             StepId::Apps => apps::enter(self),
-            _ => {}
+            StepId::Summary => {
+                // Every way into the summary ends a walk that started from it.
+                self.return_to_summary = false;
+            }
         }
         self.screen = Screen::Step(step);
     }
@@ -127,7 +136,9 @@ impl App {
 
     /// Esc: the step before; Esc on the first step asks to quit.
     pub fn back(&mut self, from: StepId) {
-        if from == StepId::Distro {
+        if self.return_to_summary {
+            self.go(StepId::Summary);
+        } else if from == StepId::Distro {
             self.screen = Screen::Leave(Box::new(Screen::Step(from)));
         } else {
             self.go(StepId::ALL[from.index().saturating_sub(1)]);
@@ -151,6 +162,7 @@ impl App {
         match self.screen.clone() {
             Screen::Welcome => screens::welcome::handle(self, key),
             Screen::Leave(_) => screens::leave::handle(self, key),
+            Screen::Step(StepId::Summary) => summary::handle(self, key),
             Screen::Step(step) => {
                 let handled = match step {
                     StepId::Distro => distro::handle(self, key),
@@ -176,7 +188,30 @@ impl App {
                 disk_space::handle(self, key);
                 Outcome::Continue
             }
-            Screen::ConfirmErase => Outcome::Continue,
+            Screen::ConfirmErase => confirm::handle(self, key),
+        }
+    }
+
+    /// Whether typed or pasted text would land in an input on the current screen.
+    pub fn typing(&self) -> bool {
+        match &self.screen {
+            Screen::ConfirmErase => true,
+            Screen::DiskSpace => disk_space::typing(self),
+            Screen::Step(StepId::User | StepId::Timezone | StepId::Locale) => true,
+            Screen::Step(StepId::Storage) => storage::typing(self),
+            Screen::Step(StepId::Apps) => self.apps.filtering,
+            _ => false,
+        }
+    }
+
+    /// Bracketed paste: the text goes into the focused input as typed characters, with line breaks and other
+    /// control characters dropped, so a pasted line can never act as Enter.
+    pub fn paste(&mut self, pasted: &str) {
+        if !self.typing() {
+            return;
+        }
+        for c in pasted.chars().filter(|c| !c.is_control()) {
+            self.handle(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
         }
     }
 
@@ -201,7 +236,7 @@ impl App {
             }
             Screen::Step(step) => self.draw_step(*step, area, buf, theme, s),
             Screen::DiskSpace => self.draw_step(StepId::Disk, area, buf, theme, s),
-            Screen::ConfirmErase => {}
+            Screen::ConfirmErase => self.draw_confirm(area, buf, theme, s),
         }
     }
 
@@ -224,6 +259,13 @@ impl App {
         });
         v[5] = d.username.clone();
         v[6] = d.compositor.map(|c| c.label().to_string());
+        v[7] = (!d.optional_pkgs.is_empty()).then(|| {
+            let n = d.optional_pkgs.len();
+            Strings::with_n(
+                if n == 1 { self.strings().apps_selected_one } else { self.strings().apps_selected_many },
+                n,
+            )
+        });
         v
     }
 
@@ -272,7 +314,12 @@ impl App {
                 ("Enter", s.key_next),
                 ("Esc", s.key_back),
             ],
-            _ => vec![("Enter", s.key_next), ("Esc", s.key_back)],
+            StepId::Summary if self.summary.buttons => {
+                vec![("←→", s.key_switch), ("Enter", s.key_accept), ("Tab", s.key_list), ("s", s.key_save_plan)]
+            }
+            StepId::Summary => {
+                vec![("↑↓", s.key_move), ("Enter", s.key_edit), ("Tab", s.key_buttons), ("s", s.key_save_plan)]
+            }
         };
         match step {
             StepId::Distro => distro::draw(self, content, buf, theme, s),
@@ -284,9 +331,7 @@ impl App {
             StepId::User => user::draw(self, content, buf, theme, s),
             StepId::Compositor => compositor::draw(self, content, buf, theme, s),
             StepId::Apps => apps::draw(self, content, buf, theme, s),
-            _ => {
-                screens::text(buf, content, content.x, content.y, content.width as usize, s.todo_screen, theme.fg(DIM));
-            }
+            StepId::Summary => summary::draw(self, content, buf, theme, s),
         }
         let bar = Rect::new(0, area.height - 1, area.width, 1);
         let right = self.toast.as_deref().or(self.sim_badge());
@@ -294,5 +339,20 @@ impl App {
             buf[(x, area.height - 2)].set_char('─').set_style(theme.fg(RULE));
         }
         key_bar(bar, buf, theme, &keys, right);
+    }
+
+    fn draw_confirm(&self, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings) {
+        let distro = self.draft.distro.map(|d| d.label()).unwrap_or("—");
+        let subtitle = format!("◆ {distro}  ·  {}", s.confirm_step);
+        header(Rect::new(0, 0, area.width, HEADER_HEIGHT), buf, theme, s.app_title, &subtitle, self.sim_badge());
+        progress_bar(Rect::new(0, HEADER_HEIGHT, area.width, 1), buf, theme, 1.0);
+        let body_y = HEADER_HEIGHT + 2;
+        confirm::draw(self, Rect::new(0, body_y, area.width, area.height - body_y - 2), buf, theme, s);
+        for x in 1..area.width - 1 {
+            buf[(x, area.height - 2)].set_char('─').set_style(theme.fg(RULE));
+        }
+        let keys = [("Enter", s.key_install), ("Esc", s.key_back_summary)];
+        let right = self.toast.as_deref().or(self.sim_badge());
+        key_bar(Rect::new(0, area.height - 1, area.width, 1), buf, theme, &keys, right);
     }
 }

@@ -2,12 +2,14 @@
 
 pub mod apps;
 pub mod compositor;
+pub mod confirm;
 pub mod disk;
 pub mod disk_space;
 pub mod distro;
 pub mod leave;
 pub mod locale;
 pub mod storage;
+pub mod summary;
 pub mod timezone;
 pub mod user;
 pub mod welcome;

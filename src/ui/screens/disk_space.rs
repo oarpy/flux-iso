@@ -61,6 +61,12 @@ fn home_index(app: &App) -> usize {
     app.draft.home_disk.as_ref().and_then(|id| candidates(app).iter().position(|d| &d.id == id)).map_or(0, |i| i + 1)
 }
 
+/// The size field takes typed or pasted digits.
+pub fn typing(app: &App) -> bool {
+    let stops = stops(app);
+    app.disk_space.custom && !matches!(stops[app.disk_space.cursor.min(stops.len() - 1)], Stop::Home(_))
+}
+
 pub fn enter(app: &mut App) {
     if home_index(app) == 0 {
         app.draft.home_disk = None;

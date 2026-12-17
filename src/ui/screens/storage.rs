@@ -36,6 +36,12 @@ fn stops(app: &App) -> Vec<Stop> {
     out
 }
 
+/// A passphrase field has the focus, so typed or pasted text goes into it.
+pub fn typing(app: &App) -> bool {
+    let stops = stops(app);
+    matches!(stops[app.storage.cursor.min(stops.len() - 1)], Stop::Passphrase | Stop::Repeat)
+}
+
 pub fn enter(app: &mut App) {
     app.storage.cursor = if app.draft.filesystem == Filesystem::Ext4 { 1 } else { 0 };
 }

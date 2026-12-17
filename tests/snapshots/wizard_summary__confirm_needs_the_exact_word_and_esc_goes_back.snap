@@ -1,0 +1,34 @@
+---
+source: tests/wizard_summary.rs
+expression: out
+---
+ █▀▀ █   █ █ ▀▄▀   Instalador Flux OS                                                        v0.1.0
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  confirmar                               ◆ Simulación · sin cambios
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100%
+
+
+
+
+
+
+
+               ╭─ Confirmar borrado ─────────────────────────────────── Esc volver ─╮
+               │                                                                    │
+               │  Se van a borrar por completo:                                     │
+               │    • Samsung SSD 980 PRO 2TB · 1.8 TiB  (Tiene: NTFS, FAT32)       │
+               │    • WDC WD40EFRX-68N32N0 · 3.6 TiB  (Vacío)                       │
+               │                                                                    │
+               │  Para seguir, escribí BORRAR:                                      │
+               │  › ▏                                                               │
+               │                                                                    │
+               ╰────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ Enter Instalar   Esc Volver al resumen                                  ◆ Simulación · sin cambios
