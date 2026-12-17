@@ -1,0 +1,28 @@
+---
+source: tests/install_screens.rs
+expression: out
+---
+ █▀▀ █   █ █ ▀▄▀   Simulando la instalación de CachyOS                   v0.1.0
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ Hyprland  ·  0:42  ·  5%        ◆ Simulación · sin cambios
+ ──────────────────────────────────────────────────────────────────────────────
+ ━━━━─────────────────────────────────────────────────────────────────────   5%
+
+ Pasos                               2/14 │ Paso 2 de 14 · Particionando los
+ ──────────────────────────────────────── │ discos
+ ● Revisando el sistema              0:02 │ ────────────────────────────━━━━━━─
+ ⠴ Particionando los discos               │
+ ○ Cifrando                               │ Salida
+ ○ Creando sistemas de archivos           │ Preflight checks passed.
+ ○ Montando sistemas de archivos          │ $ wipefs --all --force /dev/nvme0n1
+ ○ Preparando repositorios                │
+ ○ Instalando paquetes                    │
+ ○ Escribiendo fstab                      │
+ ○ Configurando el sistema                │
+ ○ Creando el usuario                     │
+ ○ Instalando el gestor de arranque       │
+ ○ Teclado de las sesiones gráficas       │
+ ○ Preparando Flux para el primer         │
+   arranque                               │
+ ○ Terminando                             │
+ ──────────────────────────────────────────────────────────────────────────────
+ l log completo                                      ◆ Simulación · sin cambios

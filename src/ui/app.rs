@@ -1,10 +1,11 @@
 //! The wizard state machine: which screen is up, what has been chosen, and how keys move between steps.
 
 use super::screens::{
-    self, apps, compositor, confirm, disk, disk_space, distro, locale, storage, summary, timezone, user,
+    self, apps, compositor, confirm, disk, disk_space, distro, done, install, locale, storage, summary, timezone, user,
 };
 use super::theme::{RULE, Theme};
 use super::widgets::{HEADER_HEIGHT, header, key_bar, progress_bar, step_rail, too_small};
+use crate::engine::Progress;
 use crate::i18n::{self, Lang, Strings};
 use crate::mode::Mode;
 use crate::plan::{Draft, Plan, SecretsInput, StepId};
@@ -14,6 +15,7 @@ use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 use std::path::PathBuf;
+use std::time::Duration;
 
 pub const MIN_WIDTH: u16 = 80;
 pub const MIN_HEIGHT: u16 = 24;
@@ -29,6 +31,12 @@ pub enum Screen {
     DiskSpace,
     /// Built in the summary task.
     ConfirmErase,
+    /// The engine is running.
+    Installing,
+    /// A step failed.
+    Failed,
+    /// The install finished.
+    Done,
 }
 
 #[derive(Debug)]
@@ -37,6 +45,10 @@ pub enum Outcome {
     Quit,
     Install(Plan, SecretsInput),
     Export(Plan),
+    /// Start the install again from step 1.
+    Retry,
+    /// Restart the machine.
+    Reboot,
 }
 
 pub struct App {
@@ -61,6 +73,9 @@ pub struct App {
     pub apps: apps::State,
     pub summary: summary::State,
     pub confirm: confirm::State,
+    pub install: install::State,
+    /// Set by `--experimental-install`; lets `run.rs` build a real executor.
+    pub allow_real_install: bool,
 }
 
 impl App {
@@ -88,6 +103,8 @@ impl App {
             apps: apps::State::default(),
             summary: summary::State::default(),
             confirm: confirm::State::default(),
+            install: install::State::default(),
+            allow_real_install: false,
         };
         if let Some(plan) = loaded {
             app.lang = i18n::lang_for(&plan.locale);
@@ -154,8 +171,34 @@ impl App {
         }
     }
 
+    /// Show the install screen from step 1, with a fresh state.
+    pub fn begin_install(&mut self, log_path: Option<PathBuf>) {
+        self.install = install::State::new(log_path);
+        self.toast = None;
+        self.screen = Screen::Installing;
+    }
+
+    /// An engine event; works whatever the terminal size, so the screen is right when it grows back.
+    pub fn on_progress(&mut self, p: Progress) {
+        if let Some(screen) = install::apply(&mut self.install, p) {
+            self.screen = screen;
+        }
+    }
+
+    /// Time since the install began: the header clock and the animations.
+    pub fn tick(&mut self, elapsed: Duration) {
+        if self.screen == Screen::Installing {
+            self.install.elapsed = elapsed;
+        }
+    }
+
     pub fn handle(&mut self, key: KeyEvent) -> Outcome {
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            if self.screen == Screen::Installing {
+                // The engine cannot be interrupted halfway.
+                self.toast = Some(self.strings().toast_no_interrupt.to_string());
+                return Outcome::Continue;
+            }
             return Outcome::Quit;
         }
         self.toast = None;
@@ -189,6 +232,8 @@ impl App {
                 Outcome::Continue
             }
             Screen::ConfirmErase => confirm::handle(self, key),
+            Screen::Installing | Screen::Failed => install::handle(self, key),
+            Screen::Done => done::handle(self, key),
         }
     }
 
@@ -237,6 +282,8 @@ impl App {
             Screen::Step(step) => self.draw_step(*step, area, buf, theme, s),
             Screen::DiskSpace => self.draw_step(StepId::Disk, area, buf, theme, s),
             Screen::ConfirmErase => self.draw_confirm(area, buf, theme, s),
+            Screen::Installing | Screen::Failed => install::draw(self, area, buf, theme, s),
+            Screen::Done => done::draw(self, area, buf, theme, s),
         }
     }
 

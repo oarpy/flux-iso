@@ -43,3 +43,28 @@ pub fn fixture_inventory() -> flux_iso::probe::Inventory {
     ]);
     flux_iso::probe::collect(&root, &dir.join("flux"), &FakeRunner { outputs, online: true }).unwrap()
 }
+
+/// CachyOS, `es_AR.UTF-8` / `la-latin1`, Buenos Aires, the NVMe as system disk and the SATA disk for `/home`,
+/// btrfs on LUKS, systemd-boot, `flux-pc` / `adrao`, Hyprland and one app of the catalog.
+pub fn fixture_plan() -> flux_iso::plan::Plan {
+    use flux_iso::plan::{Bootloader, Compositor, Distro, Filesystem, Plan};
+    let inv = fixture_inventory();
+    let disk = |model: &str| inv.disks.iter().find(|d| d.model == model).unwrap().id.clone();
+    Plan {
+        version: 1,
+        distro: Distro::Cachyos,
+        locale: "es_AR.UTF-8".into(),
+        keymap: "la-latin1".into(),
+        timezone: "America/Argentina/Buenos_Aires".into(),
+        system_disk: disk("Samsung SSD 980 PRO 2TB"),
+        home_disk: Some(disk("WDC WD40EFRX-68N32N0")),
+        root_size_gib: None,
+        filesystem: Filesystem::Btrfs,
+        encrypt: true,
+        bootloader: Bootloader::SystemdBoot,
+        hostname: "flux-pc".into(),
+        username: "adrao".into(),
+        compositor: Compositor::Hyprland,
+        optional_pkgs: vec!["glab".into()],
+    }
+}

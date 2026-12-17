@@ -1,0 +1,28 @@
+---
+source: tests/install_screens.rs
+expression: out
+---
+ █▀▀ █   █ █ ▀▄▀   Flux OS installer                                     v0.1.0
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ Hyprland  ·  12:30  ·  100%      ◆ Simulation · no changes
+ ──────────────────────────────────────────────────────────────────────────────
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100%
+
+
+        ╭──────────────────────────────────────────────────────────────╮
+        │                                                              │
+        │  ✓ Simulation complete                                       │
+        │                                                              │
+        │  Total time        12:30                                     │
+        │  Distribution      CachyOS                                   │
+        │  Disk              Samsung SSD 980 PRO 2TB                   │
+        │  Compositor        Hyprland                                  │
+        │                                                              │
+        ╰──────────────────────────────────────────────────────────────╯
+
+         When it restarts, remove the installation USB.
+
+         ▶ Restart    Exit to the terminal
+
+
+ ──────────────────────────────────────────────────────────────────────────────
+ ←→ Switch   Enter Accept                             ◆ Simulation · no changes

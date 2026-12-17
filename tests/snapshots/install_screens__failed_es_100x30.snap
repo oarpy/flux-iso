@@ -1,0 +1,34 @@
+---
+source: tests/install_screens.rs
+expression: out
+---
+ █▀▀ █   █ █ ▀▄▀   Simulando la instalación de CachyOS                                       v0.1.0
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ Hyprland  ·  0:42  ·  37%                           ◆ Simulación · sin cambios
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━───────────────────────────────────────────────────────────  37%
+
+ Pasos                               7/14 │ Falló: Instalando paquetes
+ ──────────────────────────────────────── │
+ ● Revisando el sistema              0:02 │ pacstrap exited with code 1
+ ● Particionando los discos          0:03 │
+ ● Cifrando                          0:03 │ Los discos pueden haber quedado a medio escribir.
+ ● Creando sistemas de archivos      0:03 │ Reintentar empieza de nuevo desde el paso 1.
+ ● Montando sistemas de archivos     0:03 │ Log: /var/log/flux-iso/install-1.log
+ ● Preparando repositorios           0:03 │
+ ✕ Instalando paquetes                    │ Preflight checks passed.
+ ○ Escribiendo fstab                      │ $ wipefs --all --force /dev/nvme0n1
+ ○ Configurando el sistema                │
+ ○ Creando el usuario                     │
+ ○ Instalando el gestor de arranque       │
+ ○ Teclado de las sesiones gráficas       │
+ ○ Preparando Flux para el primer         │
+   arranque                               │
+ ○ Terminando                             │
+                                          │
+                                          │
+                                          │
+                                          │
+                                          │
+                                          │ ▶ Reintentar    Ver log    Salir
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ ←→ Cambiar   Enter Aceptar   l log completo                             ◆ Simulación · sin cambios

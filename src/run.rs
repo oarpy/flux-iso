@@ -129,7 +129,7 @@ pub fn run(opts: Options) -> ExitCode {
 /// What to print and which code to exit with once the screen is gone.
 fn finish(outcome: Outcome, opts: &Options) -> ExitCode {
     match outcome {
-        Outcome::Quit | Outcome::Continue => ExitCode::SUCCESS,
+        Outcome::Quit | Outcome::Continue | Outcome::Retry | Outcome::Reboot => ExitCode::SUCCESS,
         Outcome::Export(plan) => {
             let Some(path) = &opts.export_plan else { return ExitCode::SUCCESS };
             match plan.save(path) {

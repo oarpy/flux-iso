@@ -96,6 +96,25 @@ pub fn progress_bar(area: Rect, buf: &mut Buffer, theme: &Theme, ratio: f32) {
     put_right(buf, area, area.y, &format!("{:>3}% ", (ratio * 100.0).round() as u32), theme.fg(MUTED));
 }
 
+/// A 6-cell cyan→violet segment moving right over a `─` track and wrapping around: the bar of a step that has
+/// no real fraction. `tick` is the animation frame.
+pub fn comet_bar(area: Rect, buf: &mut Buffer, theme: &Theme, tick: usize) {
+    const LEN: usize = 6;
+    if area.height == 0 || area.width == 0 {
+        return;
+    }
+    let width = area.width as usize;
+    for i in 0..width {
+        buf[(area.x + i as u16, area.y)].set_char('─').set_style(theme.fg(RULE));
+    }
+    let head = tick % (width + LEN);
+    for k in 0..LEN {
+        let Some(pos) = (head + k + 1).checked_sub(LEN).filter(|p| *p < width) else { continue };
+        let cell = &mut buf[(area.x + pos as u16, area.y)];
+        cell.set_char('━').set_style(theme.gradient_style(k as f32 / (LEN - 1) as f32));
+    }
+}
+
 /// The left rail: "Steps  n/9", a rule, then nine rows. Done steps `●` (success, with their value
 /// dimmed), the current one `▸` (cyan, bold), the rest `○` (dim). Row `i` is `values[i]`.
 pub fn step_rail(

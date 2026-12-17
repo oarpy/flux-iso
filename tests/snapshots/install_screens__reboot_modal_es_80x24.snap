@@ -1,0 +1,28 @@
+---
+source: tests/install_screens.rs
+expression: out
+---
+ █▀▀ █   █ █ ▀▄▀   Instalador Flux OS                                    v0.1.0
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ Hyprland  ·  12:30  ·  100%     ◆ Simulación · sin cambios
+ ──────────────────────────────────────────────────────────────────────────────
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100%
+
+
+
+        ╭──────────────────────────────────────────────────────────────╮
+        │                                                              │
+        │  Sacá el USB de instalación y presioná Enter para            │
+        │  reiniciar.                                                  │
+        │                                                              │
+        │  Enter Reiniciar   Esc Atrás                                 │
+        │                                                              │
+        ╰──────────────────────────────────────────────────────────────╯
+
+
+         Al reiniciar, sacá el USB de instalación.
+
+         ▶ Reiniciar    Salir a la terminal
+
+
+ ──────────────────────────────────────────────────────────────────────────────
+ ←→ Cambiar   Enter Aceptar                          ◆ Simulación · sin cambios
