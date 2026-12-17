@@ -1,5 +1,7 @@
 //! The live ISO session: marker files for the launcher, and the resume file for a relaunch.
 
+pub mod keymap;
+
 use crate::plan::{Draft, PlanError, StepId};
 use crate::probe::{Runner, SystemRunner};
 use serde::{Deserialize, Serialize};

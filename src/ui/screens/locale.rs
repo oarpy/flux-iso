@@ -2,8 +2,9 @@
 
 use super::{edit_query, filter_indices, move_cursor, text};
 use crate::i18n::{self, Strings};
+use crate::live::keymap::KeymapApplied;
 use crate::plan::StepId;
-use crate::ui::app::App;
+use crate::ui::app::{App, Outcome};
 use crate::ui::theme::{DIM, MUTED, Theme, VIOLET};
 use crate::ui::widgets::{FilterList, ListItem, RadioList};
 use ratatui::buffer::Buffer;
@@ -148,12 +149,34 @@ pub fn handle(app: &mut App, key: KeyEvent) -> bool {
                 if app.draft.locale.is_none() && !pick_language(app, &lang) {
                     return true;
                 }
-                app.draft.keymap = Some(app.inv.keymaps[k].clone());
-                app.next(StepId::Locale);
+                let keymap = app.inv.keymaps[k].clone();
+                app.draft.keymap = Some(keymap.clone());
+                apply_live_keymap(app, &keymap);
             }
         }
     }
     true
+}
+
+/// On the live ISO the keymap takes effect now; cage may have to restart for it. Then the next step.
+fn apply_live_keymap(app: &mut App, keymap: &str) {
+    let applied = app.live.as_ref().map(|l| l.apply_keymap(keymap, &|k| std::env::var(k).ok()));
+    match applied {
+        Some(KeymapApplied::Relaunch) => {
+            let at = if app.return_to_summary { StepId::Summary } else { StepId::Timezone };
+            // When the relaunch cannot be prepared, `relaunch` leaves the reason in the toast and we go on.
+            let out = app.relaunch(at);
+            if matches!(out, Outcome::Relaunch) {
+                app.pending = Some(out);
+                return;
+            }
+        }
+        Some(KeymapApplied::Failed(msg)) => {
+            app.toast = Some(format!("{}{msg}", app.strings().toast_keymap_failed));
+        }
+        _ => {}
+    }
+    app.next(StepId::Locale);
 }
 
 fn section(buf: &mut Buffer, area: Rect, y: u16, title: &str, theme: &Theme) {

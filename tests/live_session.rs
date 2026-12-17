@@ -7,7 +7,9 @@ use flux_iso::live::{Live, RESUME_FILE, Resume, Session};
 use flux_iso::mode::{Mode, SimReason};
 use flux_iso::plan::StepId;
 use flux_iso::ui::app::{App, Outcome, Screen};
+use std::cell::RefCell;
 use std::path::Path;
+use std::rc::Rc;
 
 const SIM: Mode = Mode::Simulation(SimReason::DryRunFlag);
 
@@ -80,4 +82,43 @@ fn screens_have_slugs() {
     assert_eq!(Screen::DiskSpace.slug(), "disk-space");
     assert_eq!(Screen::Leave(Box::new(Screen::Welcome)).slug(), "leave");
     assert_eq!(Screen::ConfirmErase.slug(), "confirm-erase");
+}
+
+fn live_with(session: Session, dir: &Path) -> (Live, Rc<RefCell<Vec<String>>>) {
+    let rec = RecordingRunner::default();
+    let calls = rec.calls.clone();
+    // The fixture root has the kbd-model-map; the run dir is private to the test.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/root");
+    (Live::new(session, root, dir.join("run"), Box::new(rec)), calls)
+}
+
+#[test]
+fn picking_a_keymap_under_cage_relaunches_at_the_timezone() {
+    let t = tempfile::tempdir().unwrap();
+    let (l, _) = live_with(Session::Cage, t.path());
+    let mut a = App::new(fixture_inventory(), SIM, Lang::Es, None, None).with_live(l);
+    // The test process has no XKB_DEFAULT_LAYOUT=latam, so cage must restart.
+    assert!(matches!(press(&mut a, "enter enter es_AR enter tab la-latin1 enter"), Outcome::Relaunch));
+    let r = Resume::load(&t.path().join("run").join(RESUME_FILE)).unwrap();
+    assert_eq!(r.at, StepId::Timezone);
+    assert_eq!(r.draft.keymap.as_deref(), Some("la-latin1"));
+    assert!(t.path().join("run/xkb.env").exists());
+}
+
+#[test]
+fn picking_a_keymap_on_the_console_runs_loadkeys() {
+    let t = tempfile::tempdir().unwrap();
+    let (l, calls) = live_with(Session::Console, t.path());
+    let mut a = App::new(fixture_inventory(), SIM, Lang::Es, None, None).with_live(l);
+    assert!(matches!(press(&mut a, "enter enter es_AR enter tab la-latin1 enter"), Outcome::Continue));
+    assert_eq!(a.screen, Screen::Step(StepId::Timezone));
+    assert_eq!(*calls.borrow(), ["loadkeys la-latin1"]);
+}
+
+#[test]
+fn without_live_the_keymap_runs_nothing() {
+    let mut a = App::new(fixture_inventory(), SIM, Lang::Es, None, None);
+    assert!(matches!(press(&mut a, "enter enter es_AR enter tab la-latin1 enter"), Outcome::Continue));
+    assert_eq!(a.screen, Screen::Step(StepId::Timezone));
+    assert!(a.pending.is_none());
 }
