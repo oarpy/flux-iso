@@ -33,6 +33,7 @@ cat >"$stubs/cage" <<'S'
 #!/usr/bin/env bash
 echo "cage $*" >>"$CALLS"
 [ -n "${CAGE_BROKEN:-}" ] && exit 1
+[ -n "${CAGE_HANG:-}" ] && exec sleep 300
 while [ "$1" != "--" ]; do shift; done; shift
 exec "$@"
 S
@@ -44,6 +45,7 @@ exec "$@"
 S
 cat >"$stubs/flux-iso" <<'S'
 #!/usr/bin/env bash
+[ -z "${FAKE_ERR:-}" ] || echo "$FAKE_ERR" >&2
 echo "flux-iso $*|TERM=${TERM:-}|XKB=${XKB_DEFAULT_LAYOUT:-}|EVIL=${EVIL:-}" >>"$CALLS"
 mkdir -p "$FLUX_ISO_ROOT/run/flux-iso"
 : >"$FLUX_ISO_ROOT/run/flux-iso/ready"
@@ -55,7 +57,7 @@ if [ -s "$QUEUE" ]; then
 fi
 exit "$code"
 S
-for c in setfont modprobe; do
+for c in setfont modprobe udevadm; do
   printf '#!/usr/bin/env bash\necho "%s $*" >>"$CALLS"\n' "$c" >"$stubs/$c"
 done
 chmod +x "$stubs"/*
@@ -110,6 +112,34 @@ run_session CAGE_BROKEN=1
 assert_eq "broken: one flux-iso call" 1 "$flux_calls"
 assert_contains "broken: console fallback" "flux-iso --live console" "$calls"
 assert_not_contains "broken: no cage flux-iso" "flux-iso --live cage" "$calls"
+
+# --- hung cage: bounded wait, then console
+new_root hang; with_gpu
+start=$SECONDS
+run_session CAGE_HANG=1 FLUX_ISO_CAGE_TIMEOUT=1
+assert_eq "hang: one flux-iso call" 1 "$flux_calls"
+assert_contains "hang: console fallback" "flux-iso --live console" "$calls"
+assert_not_contains "hang: no cage flux-iso" "flux-iso --live cage" "$calls"
+if [ $((SECONDS - start)) -lt 20 ]; then r=bounded; else r=slow; fi
+assert_eq "hang: returns promptly" bounded "$r"
+
+# --- udevadm settle runs before the graphics check
+new_root settle; with_gpu
+run_session
+assert_contains "settle: udevadm settle" "udevadm settle" "$calls"
+
+# --- installer stderr is kept and shown on failure
+new_root stderr; with_gpu
+printf '1\n' >"$QUEUE"
+run_session FAKE_ERR="cannot read this machine: boom"
+assert_contains "stderr: shown on failure" "cannot read this machine: boom" "$out"
+new_root stderrok; with_gpu
+run_session FAKE_ERR="harmless noise"
+assert_not_contains "stderr: hidden on success" "harmless noise" "$out"
+new_root stderr75; with_gpu
+printf '75\n0\n' >"$QUEUE"
+run_session FAKE_ERR="relaunch noise"
+assert_not_contains "stderr: hidden after relaunch" "relaunch noise" "$out"
 
 # --- relaunch 75 then 0
 new_root relaunch; with_gpu

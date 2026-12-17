@@ -159,7 +159,7 @@ boot() {
       mark_state discarded
       write_issue "discarded by the user"
       ;;
-    *) ;; # later, or interrupted: offered again next boot
+    *) write_issue "" ;; # later, or interrupted: offered again next boot; name the command on the console
   esac
 }
 

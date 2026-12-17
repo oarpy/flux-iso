@@ -35,6 +35,10 @@ struct Rig {
 }
 
 fn rig(dir: &Path, mode: Mode, lang: Lang, objects: &str, fail_connect: bool) -> Rig {
+    rig_ex(dir, mode, lang, objects, fail_connect, true)
+}
+
+fn rig_ex(dir: &Path, mode: Mode, lang: Lang, objects: &str, fail_connect: bool, online_on_connect: bool) -> Rig {
     let mut rec = RecordingRunner {
         outputs: HashMap::from([
             (key(&wifi::objects_args()), vec![objects.to_string()]),
@@ -43,7 +47,7 @@ fn rig(dir: &Path, mode: Mode, lang: Lang, objects: &str, fail_connect: bool) ->
         ..Default::default()
     };
     // Any successful Connect brings the machine online.
-    rec.online_after = Some(key(&wifi::connect_args("")[..3]));
+    rec.online_after = online_on_connect.then(|| key(&wifi::connect_args("")[..3]));
     if fail_connect {
         rec.failures.insert(key(&wifi::connect_args(CASA)), "Call failed: Operation failed\n".into());
     }
@@ -133,6 +137,20 @@ fn a_refused_connection_returns_to_the_passphrase_empty_with_the_reason() {
     assert!(!r.app.inv.online);
     let out = render(&mut r.app, 100, 30);
     assert!(out.contains("No se pudo conectar: Operation failed"), "{out}");
+}
+
+#[test]
+fn no_internet_after_a_psk_connect_goes_back_to_the_list() {
+    let t = tempfile::tempdir().unwrap();
+    let mut r = rig_ex(t.path(), Mode::Real, Lang::Es, OBJECTS, false, false);
+    at_list(&mut r);
+    press(&mut r.app, "enter hunter22 enter");
+    assert!(r.app.tick(Duration::ZERO));
+    assert_eq!(r.app.screen, Screen::Network);
+    assert_eq!(r.app.network.phase, Phase::List);
+    assert_eq!(r.app.network.error.as_deref(), Some(i18n::strings(Lang::Es).net_no_internet));
+    assert!(r.app.network.passphrase.expose().is_empty());
+    assert!(!r.app.inv.online);
 }
 
 #[test]

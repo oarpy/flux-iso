@@ -218,12 +218,15 @@ fn connect(app: &mut App) {
             leave(app);
         }
         Err(e) => {
-            app.network.error = Some(match e {
+            app.network.error = Some(match &e {
                 ConnectError::Failed(why) => format!("{}{why}", s.net_failed),
                 ConnectError::NoInternet => s.net_no_internet.to_string(),
                 ConnectError::Unsupported => s.net_unsupported.to_string(),
             });
-            app.network.phase = if psk { Phase::Passphrase } else { Phase::List };
+            // Only a refused passphrase is worth retyping; "no internet" goes back to the list,
+            // where `r` re-checks.
+            app.network.phase =
+                if psk && !matches!(e, ConnectError::NoInternet) { Phase::Passphrase } else { Phase::List };
         }
     }
 }

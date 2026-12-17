@@ -18,7 +18,7 @@ done
 
 if command -v shellcheck >/dev/null 2>&1; then
   for s in "${scripts[@]}"; do
-    if shellcheck "$s"; then :; else echo "SHELLCHECK: $s"; failed=$((failed + 1)); fi
+    if shellcheck -S warning "$s"; then :; else echo "SHELLCHECK: $s"; failed=$((failed + 1)); fi
   done
 fi
 

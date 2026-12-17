@@ -153,6 +153,7 @@ assert_eq "fallback: one cage" 1 "$(count cage)"
 assert_eq "fallback: second is console" "systemd-run" "$(grep systemd-run "$calls" | tail -n1 | cut -d' ' -f1)"
 assert_not_contains "fallback: no disable" "systemctl disable" "$t"
 assert_nofile "fallback: no state" "$R/$state"
+assert_contains "later: console hint" "flux-firstboot" "$(cat "$R/$issue")"
 
 setup discard
 queue result discard

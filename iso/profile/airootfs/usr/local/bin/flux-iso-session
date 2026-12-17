@@ -6,6 +6,7 @@ set -euo pipefail
 ROOT=${FLUX_ISO_ROOT:-}
 RUN="$ROOT/run/flux-iso"
 MAX_ROUNDS=8
+CAGE_TIMEOUT=${FLUX_ISO_CAGE_TIMEOUT:-45}
 self="$(readlink -f -- "${BASH_SOURCE[0]}")"
 
 # --inner: runs inside foot; hands the installer's exit code back through a file.
@@ -13,7 +14,8 @@ if [ "${1:-}" = "--inner" ]; then
   shift
   mkdir -p "$RUN"
   code=0
-  flux-iso "$@" || code=$?
+  # The TUI draws on stdout; keep stderr so the session can show why it failed.
+  flux-iso "$@" 2>"$RUN/stderr" || code=$?
   printf '%s\n' "$code" >"$RUN/exit"
   exit "$code"
 fi
@@ -67,6 +69,7 @@ has_graphics() {
   local w
   compgen -G "$ROOT/dev/dri/card*" >/dev/null || return 1
   if [ -r "$ROOT/proc/cmdline" ]; then
+    # shellcheck disable=SC2013  # word-splitting the cmdline is the point
     for w in $(cat "$ROOT/proc/cmdline"); do
       [ "$w" = "nomodeset" ] && return 1
     done
@@ -96,10 +99,14 @@ resume=0
 round=0
 while [ "$round" -lt "$MAX_ROUNDS" ]; do
   round=$((round + 1))
-  rm -f "$RUN/ready" "$RUN/exit" "$state/ready"
+  rm -f "$RUN/ready" "$RUN/exit" "$RUN/stderr" "$state/ready"
 
   mode=console
-  if [ "$force_console" -eq 0 ] && has_graphics; then mode=cage; fi
+  if [ "$force_console" -eq 0 ]; then
+    # Let KMS drivers finish probing before looking for /dev/dri.
+    udevadm settle --timeout=10 >/dev/null 2>&1 || true
+    if has_graphics; then mode=cage; fi
+  fi
 
   code=0
   while :; do
@@ -111,7 +118,26 @@ while [ "$round" -lt "$MAX_ROUNDS" ]; do
     if [ "$mode" = cage ]; then
       load_xkb
       rc=0
-      cage -s -- foot -- "$self" --inner "${args[@]}" || rc=$?
+      cage -s -- foot -- "$self" --inner "${args[@]}" &
+      cage_pid=$!
+      # A cage that never shows the installer must not leave a black screen:
+      # give it a bounded time to report `ready`, then kill it.
+      waited=0
+      while kill -0 "$cage_pid" 2>/dev/null && [ ! -e "$RUN/ready" ] &&
+        [ "$waited" -lt $((CAGE_TIMEOUT * 5)) ]; do
+        sleep 0.2
+        waited=$((waited + 1))
+      done
+      if kill -0 "$cage_pid" 2>/dev/null && [ ! -e "$RUN/ready" ]; then
+        marker cage-timeout
+        kill "$cage_pid" 2>/dev/null || true
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
+          kill -0 "$cage_pid" 2>/dev/null || break
+          sleep 0.2
+        done
+        kill -9 "$cage_pid" 2>/dev/null || true
+      fi
+      wait "$cage_pid" || rc=$?
       poll_markers
       if [ -f "$RUN/exit" ]; then
         code="$(head -n1 "$RUN/exit")"
@@ -148,5 +174,9 @@ while [ "$round" -lt "$MAX_ROUNDS" ]; do
   break
 done
 
+if [ "$code" -ne 0 ] && [ "$code" -ne 75 ] && [ "$code" -ne 130 ] && [ -s "$RUN/stderr" ]; then
+  echo "The installer failed (exit $code) / El instalador falló (código $code):"
+  tail -n 20 "$RUN/stderr"
+fi
 echo "The installer closed. Type flux-iso-session to open it again."
 echo "El instalador se cerró. Escribí flux-iso-session para abrirlo de nuevo."

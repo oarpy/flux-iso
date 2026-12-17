@@ -46,16 +46,16 @@ pub enum ConnectError {
     Unsupported,
 }
 
-pub fn objects_args() -> [&'static str; 6] {
-    ["--json=short", "call", BUS, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"]
+pub fn objects_args() -> [&'static str; 7] {
+    ["--timeout=5", "--json=short", "call", BUS, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"]
 }
 
-pub fn ordered_args(station: &str) -> [&str; 6] {
-    ["--json=short", "call", BUS, station, STATION_IFACE, "GetOrderedNetworks"]
+pub fn ordered_args(station: &str) -> [&str; 7] {
+    ["--timeout=5", "--json=short", "call", BUS, station, STATION_IFACE, "GetOrderedNetworks"]
 }
 
-pub fn scan_args(station: &str) -> [&str; 5] {
-    ["call", BUS, station, STATION_IFACE, "Scan"]
+pub fn scan_args(station: &str) -> [&str; 6] {
+    ["--timeout=5", "call", BUS, station, STATION_IFACE, "Scan"]
 }
 
 pub fn connect_args(network: &str) -> [&str; 6] {

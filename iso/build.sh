@@ -150,6 +150,7 @@ mkdir -p "$out"
 # mkarchiso skips stages it marked done: never reuse its state.
 rm -rf "${work:?}/mkarchiso"
 mkarchiso -v -w "$work/mkarchiso" -o "$out" "$profile"
+# shellcheck disable=SC2012
 iso="$(ls -t "$out"/*.iso 2>/dev/null | head -n1 || true)"
 [ -n "$iso" ] || die "mkarchiso produced no ISO in $out"
 (cd "$out" && sha256sum "$(basename "$iso")" >"$(basename "$iso").sha256")

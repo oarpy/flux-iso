@@ -168,6 +168,13 @@ fn scan_without_a_station_does_not_scan() {
 }
 
 #[test]
+fn read_and_scan_calls_have_a_short_timeout() {
+    assert_eq!(wifi::objects_args()[0], "--timeout=5");
+    assert_eq!(wifi::ordered_args(STATION)[0], "--timeout=5");
+    assert_eq!(wifi::scan_args(STATION)[0], "--timeout=5");
+}
+
+#[test]
 fn scan_lists_the_networks() {
     let t = tempfile::tempdir().unwrap();
     let rec = RecordingRunner {
