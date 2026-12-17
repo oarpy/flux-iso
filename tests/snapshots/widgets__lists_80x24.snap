@@ -1,0 +1,18 @@
+---
+source: tests/widgets.rs
+expression: out
+---
+▌ ●  Español (Argentina)              es_AR.UTF-8
+  ○  Español (España)                 es_ES.UTF-8
+
+ ⌕ es_▏                                   2 de 40
+▌ ●  Latinoamericano                        latam
+  ○  Español                                   es
+
+
+ OPCIONALES  con memoria Engram
+▌ ◉  kitty                               terminal
+  ○  gimp
+
+ Nombre del equipo   › flux-pc▏
+ Contraseña          › •••••••
