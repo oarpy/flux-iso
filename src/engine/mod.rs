@@ -13,6 +13,7 @@ use crate::probe::Inventory;
 use crate::probe::gpu::{NvidiaSetup, nvidia_setup};
 use crate::probe::system::{CpuLevel, CpuVendor};
 use std::collections::HashMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
@@ -189,6 +190,14 @@ fn cleanup(job: &mut Job) {
     }
 }
 
+fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "unknown panic".to_string())
+}
+
 pub fn run(
     ctx: &Ctx,
     secrets: &Secrets,
@@ -202,11 +211,16 @@ pub fn run(
         log.line(&format!("== [{}/{}] {} ==", step.index() + 1, Step::ALL.len(), step.id()));
         send(tx, Progress::Started(step));
         let started = Instant::now();
-        match steps::step_fn(step)(&mut job) {
+        // A panic is a failed step like any other: the machine still gets cleaned up and the screen still told.
+        let result = catch_unwind(AssertUnwindSafe(|| steps::step_fn(step)(&mut job)))
+            .unwrap_or_else(|p| Err(job::StepError(format!("the installer panicked: {}", panic_text(p.as_ref())))));
+        match result {
             Ok(()) => send(tx, Progress::Finished(step, started.elapsed())),
             Err(e) => {
                 log.line(&format!("Step {} failed: {}", step.id(), e.0));
-                cleanup(&mut job);
+                if catch_unwind(AssertUnwindSafe(|| cleanup(&mut job))).is_err() {
+                    log.line("cleanup panicked");
+                }
                 let failure = Failure { step, error: e.0 };
                 send(tx, Progress::Failed(failure.clone()));
                 return Err(failure);

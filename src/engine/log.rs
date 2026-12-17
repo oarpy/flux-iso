@@ -5,6 +5,9 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+/// The shortest secret worth searching for in the log.
+pub const MIN_REDACTED: usize = 4;
+
 type Callback = Box<dyn Fn(&str) + Send + Sync>;
 
 struct Inner {
@@ -57,11 +60,12 @@ impl Log {
         self.0.lock().unwrap().callbacks.push(Box::new(f));
     }
 
-    /// From now on every line has these values replaced by `<oculta>` before it is written or shown (empty
-    /// values are ignored; longer ones go first so a secret containing another is hidden whole).
+    /// From now on every line has these values replaced by `<oculta>` before it is written or shown. Values under
+    /// [`MIN_REDACTED`] characters are ignored: replacing "a" would wreck the log and give the secret away (secrets
+    /// only reach children on stdin, so this is defense in depth; longer ones go first so a secret containing another is hidden whole).
     pub fn redact(&self, values: impl IntoIterator<Item = String>) {
         let mut inner = self.0.lock().unwrap();
-        inner.redactions.extend(values.into_iter().filter(|v| !v.is_empty()));
+        inner.redactions.extend(values.into_iter().filter(|v| v.chars().count() >= MIN_REDACTED));
         inner.redactions.sort_by_key(|v| std::cmp::Reverse(v.len()));
         inner.redactions.dedup();
     }
@@ -148,6 +152,14 @@ mod tests {
         assert_eq!(*seen.lock().unwrap(), vec!["passwd: <oculta> and <oculta>", "plain"]);
         let text = std::fs::read_to_string(&p).unwrap();
         assert!(!text.contains("hunter22") && text.contains("<oculta>"));
+    }
+
+    #[test]
+    fn short_secrets_leave_the_log_unchanged() {
+        let log = Log::memory();
+        log.redact(["a".to_string(), "abc".to_string()]);
+        log.line("pacstrap abc");
+        assert_eq!(log.text(), "pacstrap abc\n");
     }
 
     #[test]

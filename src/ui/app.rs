@@ -76,6 +76,8 @@ pub struct App {
     pub install: install::State,
     /// Set by `--experimental-install`; lets `run.rs` build a real executor.
     pub allow_real_install: bool,
+    /// An install failed in this run and none finished since: quitting is exit 4 even after Retry.
+    pub install_failed: bool,
 }
 
 impl App {
@@ -105,6 +107,7 @@ impl App {
             confirm: confirm::State::default(),
             install: install::State::default(),
             allow_real_install: false,
+            install_failed: false,
         };
         if let Some(plan) = loaded {
             app.lang = i18n::lang_for(&plan.locale);
@@ -180,6 +183,11 @@ impl App {
 
     /// An engine event; works whatever the terminal size, so the screen is right when it grows back.
     pub fn on_progress(&mut self, p: Progress) {
+        match p {
+            Progress::Failed(_) => self.install_failed = true,
+            Progress::Done(_) => self.install_failed = false,
+            _ => {}
+        }
         if let Some(screen) = install::apply(&mut self.install, p) {
             self.screen = screen;
         }

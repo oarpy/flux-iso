@@ -128,8 +128,8 @@ fn start_install_runs_the_engine_in_simulation_and_keeps_secrets_out_of_the_log(
     let logs = tempfile::tempdir().unwrap();
     let runner = fixture_runner(LSBLK_TWO_DISKS);
     let mut a = app(SIM);
-    // The password is also the user name, which the engine logs: it must show as <oculta>.
-    let secrets = secrets_input("adrao");
+    // The password is the host name, which the engine logs: it must show as <oculta>.
+    let secrets = secrets_input("flux-pc");
     a.secrets = secrets.clone();
     let rx = run::start_install(&mut a, &options(), &environment(&runner, logs.path()), fixture_plan(), secrets);
     let mut rx = Some(rx.expect("the engine starts"));
@@ -144,9 +144,9 @@ fn start_install_runs_the_engine_in_simulation_and_keeps_secrets_out_of_the_log(
     let path = a.install.log_path.clone().unwrap();
     assert!(path.starts_with(logs.path()) && path.file_name().unwrap().to_string_lossy().starts_with("install-"));
     let file = std::fs::read_to_string(&path).unwrap();
-    assert!(file.contains("<oculta>") && !file.contains("adrao"), "the file leaked the secret");
+    assert!(file.contains("<oculta>") && !file.contains("flux-pc"), "the file leaked the secret");
     let screen: String = a.install.tail.iter().cloned().collect::<Vec<_>>().join("\n");
-    assert!(screen.contains("<oculta>") && !screen.contains("adrao"), "the screen leaked the secret");
+    assert!(screen.contains("<oculta>") && !screen.contains("flux-pc"), "the screen leaked the secret");
     assert!(!file.contains("correct horse") && !screen.contains("correct horse"));
 }
 
@@ -264,4 +264,89 @@ fn an_engine_that_vanishes_is_a_failure_of_the_current_step() {
     let mut rx = Some(rx);
     run::drain_progress(&mut rx, &mut early);
     assert_eq!(early.install.failure.unwrap().step, Step::Preflight);
+}
+
+#[test]
+fn a_one_character_password_leaves_the_log_alone() {
+    let logs = tempfile::tempdir().unwrap();
+    let runner = fixture_runner(LSBLK_TWO_DISKS);
+    let mut a = app(SIM);
+    let secrets = secrets_input("a");
+    a.secrets = secrets.clone();
+    let rx = run::start_install(&mut a, &options(), &environment(&runner, logs.path()), fixture_plan(), secrets);
+    let mut rx = Some(rx.expect("the engine starts"));
+    while rx.is_some() {
+        run::drain_progress(&mut rx, &mut a);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let file = std::fs::read_to_string(a.install.log_path.clone().unwrap()).unwrap();
+    assert!(file.contains("pacstrap") && !file.contains("p<oculta>"), "{file}");
+}
+
+#[test]
+fn quitting_after_a_failure_and_a_retry_still_exits_4() {
+    let mut a = app(SIM);
+    a.begin_install(None);
+    a.on_progress(Progress::Failed(engine::Failure { step: Step::Packages, error: "boom".into() }));
+    run::retry(&mut a);
+    assert_eq!(a.screen, Screen::Step(StepId::Summary));
+    assert_eq!(run::quit_code(&a), 4);
+    assert!(!run::is_interrupt(true, &a));
+    // A later install that finishes clears it.
+    a.begin_install(None);
+    a.on_progress(Progress::Done(Duration::from_secs(1)));
+    assert_eq!(run::quit_code(&a), 0);
+}
+
+/// A simulation whose `pacstrap` panics.
+struct PanickyExec(SimExec);
+
+impl Exec for PanickyExec {
+    fn mode(&self) -> flux_iso::engine::exec::ExecMode {
+        self.0.mode()
+    }
+    fn run(&mut self, cmd: &flux_iso::engine::exec::Cmd, log: &Log) -> Result<(), flux_iso::engine::exec::ExecError> {
+        if cmd.display().starts_with("pacstrap") {
+            panic!("boom in pacstrap");
+        }
+        self.0.run(cmd, log)
+    }
+    fn output(
+        &mut self,
+        cmd: &flux_iso::engine::exec::Cmd,
+        log: &Log,
+    ) -> Result<String, flux_iso::engine::exec::ExecError> {
+        self.0.output(cmd, log)
+    }
+    fn write_file(
+        &mut self,
+        path: &Path,
+        mode: u32,
+        body: &flux_iso::engine::exec::FileBody,
+        log: &Log,
+    ) -> Result<(), flux_iso::engine::exec::ExecError> {
+        self.0.write_file(path, mode, body, log)
+    }
+    fn read(&self, path: &Path) -> Option<String> {
+        self.0.read(path)
+    }
+    fn exists(&self, path: &Path) -> bool {
+        self.0.exists(path)
+    }
+}
+
+#[test]
+fn a_panicking_step_is_a_failed_step_and_the_cleanup_still_runs() {
+    let (ctx, secrets) = engine_context();
+    let mut exec = PanickyExec(SimExec::new(&fixtures().join("root")));
+    let (tx, rx) = channel();
+    let result = engine::run(&ctx, &secrets, &mut exec, &Log::memory(), Some(&tx));
+    drop(tx);
+    let failure = result.unwrap_err();
+    assert_eq!(failure.step, Step::Packages);
+    assert!(failure.error.contains("boom in pacstrap"), "{}", failure.error);
+    let events: Vec<Progress> = rx.iter().collect();
+    assert!(matches!(events.last(), Some(Progress::Failed(f)) if f.step == Step::Packages));
+    let transcript = exec.0.transcript();
+    assert!(transcript.contains("umount -R /mnt") && transcript.contains("cryptsetup close flux-home"), "{transcript}");
 }

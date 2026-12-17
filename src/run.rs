@@ -267,12 +267,17 @@ pub fn run(opts: Options) -> ExitCode {
         }
     };
 
+    let original = std::panic::take_hook();
     let mut terminal = ratatui::init();
-    // `init` installed a hook that restores the screen; ours also turns paste mode off, and runs first.
-    let previous = std::panic::take_hook();
+    // `init` chained a hook that restores the screen; replace it with ours, which also turns paste mode off. Only
+    // a panic of the UI thread may touch the terminal: the engine's panics are caught and shown as a failed step.
+    drop(std::panic::take_hook());
+    let ui_thread = std::thread::current().id();
     std::panic::set_hook(Box::new(move |info| {
-        restore_terminal();
-        previous(info);
+        if std::thread::current().id() == ui_thread {
+            restore_terminal();
+            original(info);
+        }
     }));
     let _ = execute!(stdout(), EnableBracketedPaste);
     let end = event_loop(&mut terminal, &mut app, &opts);
@@ -288,14 +293,19 @@ pub fn run(opts: Options) -> ExitCode {
     }
 }
 
+/// An install failed in this run (and is on screen or was retried from the summary).
+fn failed_run(app: &App) -> bool {
+    app.install_failed || app.screen == Screen::Failed
+}
+
 /// Whether a quit is the Ctrl+C exit. After a failure it is not: leaving then is always [`quit_code`].
 pub fn is_interrupt(ctrl_c: bool, app: &App) -> bool {
-    ctrl_c && app.screen != Screen::Failed
+    ctrl_c && !failed_run(app)
 }
 
 /// The exit code of a normal quit: 4 when the install had failed, else 0.
 pub fn quit_code(app: &App) -> u8 {
-    if app.screen == Screen::Failed { EXIT_INSTALL_FAILED } else { 0 }
+    if failed_run(app) { EXIT_INSTALL_FAILED } else { 0 }
 }
 
 /// What to print and which code to exit with once the screen is gone.
