@@ -74,7 +74,10 @@ impl App {
         if let Some(plan) = loaded {
             app.lang = i18n::lang_for(&plan.locale);
             app.draft = Draft::from(plan);
-            app.screen = Screen::Step(StepId::Summary);
+            // A real install needs UEFI: let the Welcome screen block it instead of skipping to the summary.
+            if !(mode == Mode::Real && !app.inv.uefi) {
+                app.screen = Screen::Step(StepId::Summary);
+            }
         }
         app
     }

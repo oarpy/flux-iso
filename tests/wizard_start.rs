@@ -141,3 +141,32 @@ fn too_small_terminal_keeps_state() {
     assert_eq!(a.screen, Screen::Step(StepId::Locale));
     assert!(render(&mut a, 100, 30).contains("Idioma y teclado"));
 }
+
+#[test]
+fn loaded_plan_starts_at_summary_except_real_without_uefi() {
+    let plan = flux_iso::plan::Plan {
+        version: 1,
+        distro: Distro::Cachyos,
+        locale: "es_AR.UTF-8".into(),
+        keymap: "la-latin1".into(),
+        timezone: "America/Argentina/Buenos_Aires".into(),
+        system_disk: flux_iso::plan::DiskId("/dev/disk/by-id/x".into()),
+        home_disk: None,
+        root_size_gib: None,
+        filesystem: flux_iso::plan::Filesystem::Btrfs,
+        encrypt: false,
+        bootloader: flux_iso::plan::Bootloader::SystemdBoot,
+        hostname: "flux".into(),
+        username: "rao".into(),
+        compositor: flux_iso::plan::Compositor::Hyprland,
+        optional_pkgs: vec![],
+    };
+    let mut bios = fixture_inventory();
+    bios.uefi = false;
+    let real = App::new(bios.clone(), Mode::Real, Lang::Es, Some(plan.clone()), None);
+    assert_eq!(real.screen, Screen::Welcome);
+    let sim = App::new(bios, SIM, Lang::Es, Some(plan.clone()), None);
+    assert_eq!(sim.screen, Screen::Step(StepId::Summary));
+    let uefi = App::new(fixture_inventory(), Mode::Real, Lang::Es, Some(plan), None);
+    assert_eq!(uefi.screen, Screen::Step(StepId::Summary));
+}
