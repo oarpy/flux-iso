@@ -120,5 +120,34 @@ rc=$?
 set -e
 assert_eq "unknown flag exit" 2 "$rc"
 
+# Dangerous work dirs: refused before any rm.
+for bad in "" / "relative/dir"; do
+  set +e
+  err="$(bash "$build" --prepare-only --releng "$fix/releng" --binary "$tmp/flux-iso" --firstboot "$tmp/firstboot" \
+    --flux-src "$fx" --flux-commit "$second" --work "$bad" 2>&1 >/dev/null)"
+  rc=$?
+  set -e
+  assert_eq "bad work '$bad' exit" 1 "$rc"
+  assert_contains "bad work '$bad' msg" "--work" "$err"
+done
+
+# kbd shipped.
+assert_eq "pkg kbd" 1 "$(grep -cx kbd "$p/packages.x86_64")"
+
+# Stale mkarchiso state is removed before mkarchiso runs (stubbed id/mkarchiso).
+stub="$tmp/stub"; mkdir "$stub"
+printf '#!/bin/sh\n[ "$1" = -u ] && echo 0 || /usr/bin/id "$@"\n' >"$stub/id"
+cat >"$stub/mkarchiso" <<S
+#!/usr/bin/env bash
+[ -e "$tmp/work-mk/mkarchiso/stale" ] && echo present >"$tmp/mk-saw" || echo clean >"$tmp/mk-saw"
+out=""; while [ \$# -gt 0 ]; do [ "\$1" = -o ] && out=\$2; shift; done
+touch "\$out/x.iso"
+S
+chmod +x "$stub/id" "$stub/mkarchiso"
+mkdir -p "$tmp/work-mk/mkarchiso"; touch "$tmp/work-mk/mkarchiso/stale"
+PATH="$stub:$PATH" bash "$build" --releng "$fix/releng" --binary "$tmp/flux-iso" --firstboot "$tmp/firstboot" \
+  --flux-src "$fx" --flux-commit "$second" --work "$tmp/work-mk" --out "$tmp/out-mk" >/dev/null 2>&1 || true
+assert_eq "mkarchiso state cleaned" clean "$(cat "$tmp/mk-saw" 2>/dev/null || echo none)"
+
 echo "build_test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

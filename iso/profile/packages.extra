@@ -18,3 +18,5 @@ efibootmgr
 gptfdisk
 parted
 iw
+# loadkeys, setfont
+kbd

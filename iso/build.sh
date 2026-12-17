@@ -42,6 +42,12 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+# Refuse dangerous work dirs before anything is removed (this runs under sudo).
+[ -n "$work" ] || die "--work must not be empty"
+[[ "$work" == /* ]] || die "--work must be an absolute path: $work"
+work="$(realpath -m -- "$work")"
+[ "$work" != / ] || die "--work must not be /"
+
 # 1. Privilege checks before touching anything.
 if [ "$prepare_only" -eq 0 ]; then
   [ "$(id -u)" -eq 0 ] || die "needs root (run: sudo ./iso/build.sh)"
@@ -65,7 +71,7 @@ done
 
 # 3. Fresh profile = releng + overlay.
 profile="$work/profile"
-rm -rf "$profile"
+rm -rf "${profile:?}"
 mkdir -p "$work"
 cp -a "$releng" "$profile"
 
@@ -107,7 +113,7 @@ cp "$firstboot/flux-firstboot" "$firstboot/flux-firstboot.service" "$air/usr/sha
 
 # 5. Pinned Flux clone.
 clone="$air/usr/share/flux-iso/flux"
-rm -rf "$clone"
+rm -rf "${clone:?}"
 git clone --quiet --no-checkout "$flux_src" "$clone" || die "cannot clone Flux from $flux_src"
 if ! git -C "$clone" checkout --quiet --detach "$flux_commit" 2>/dev/null; then
   head="$(git -C "$clone" rev-parse HEAD 2>/dev/null || echo unknown)"
@@ -141,6 +147,8 @@ if [ "$prepare_only" -eq 1 ]; then
 fi
 
 mkdir -p "$out"
+# mkarchiso skips stages it marked done: never reuse its state.
+rm -rf "${work:?}/mkarchiso"
 mkarchiso -v -w "$work/mkarchiso" -o "$out" "$profile"
 iso="$(ls -t "$out"/*.iso 2>/dev/null | head -n1 || true)"
 [ -n "$iso" ] || die "mkarchiso produced no ISO in $out"
