@@ -1,0 +1,19 @@
+{
+   "blockdevices": [
+      {"name":"loop0","path":"/dev/loop0","type":"loop","size":1073741824,"ro":true,"tran":null,"model":null,"fstype":"squashfs","mountpoints":["/run/archiso/airootfs"]},
+      {"name":"sr0","path":"/dev/sr0","type":"rom","size":1073741312,"ro":false,"tran":"sata","model":"QEMU DVD-ROM","fstype":null,"mountpoints":[null]},
+      {"name":"zram0","path":"/dev/zram0","type":"disk","size":8589934592,"ro":false,"tran":null,"model":null,"fstype":"swap","mountpoints":["[SWAP]"]},
+      {"name":"nvme0n1","path":"/dev/nvme0n1","type":"disk","size":2000398934016,"ro":false,"tran":"nvme","model":"Samsung SSD 980 PRO 2TB","fstype":null,"mountpoints":[null],
+       "children":[
+         {"name":"nvme0n1p1","path":"/dev/nvme0n1p1","type":"part","size":104857600,"ro":false,"tran":null,"model":null,"fstype":"vfat","mountpoints":[null]},
+         {"name":"nvme0n1p2","path":"/dev/nvme0n1p2","type":"part","size":1999000000000,"ro":false,"tran":null,"model":null,"fstype":"ntfs","mountpoints":[null]},
+         {"name":"nvme0n1p3","path":"/dev/nvme0n1p3","type":"part","size":1000000000,"ro":false,"tran":null,"model":null,"fstype":"ntfs","mountpoints":[null]}
+       ]},
+      {"name":"sda","path":"/dev/sda","type":"disk","size":4000787030016,"ro":false,"tran":"sata","model":"WDC WD40EFRX-68N32N0","fstype":null,"mountpoints":[null]},
+      {"name":"sdb","path":"/dev/sdb","type":"disk","size":32010928128,"ro":false,"tran":"usb","model":"Ultra USB 3.0","fstype":null,"mountpoints":[null],
+       "children":[
+         {"name":"sdb1","path":"/dev/sdb1","type":"part","size":1500000000,"ro":false,"tran":null,"model":null,"fstype":"iso9660","mountpoints":[null]},
+         {"name":"sdb2","path":"/dev/sdb2","type":"part","size":4194304,"ro":false,"tran":null,"model":null,"fstype":"vfat","mountpoints":[null]}
+       ]}
+   ]
+}

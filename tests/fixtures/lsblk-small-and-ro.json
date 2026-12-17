@@ -1,0 +1,7 @@
+{
+   "blockdevices": [
+      {"name":"sda","path":"/dev/sda","type":"disk","size":17179869184,"ro":false,"tran":"sata","model":"QEMU HARDDISK","fstype":null,"mountpoints":[null]},
+      {"name":"sdb","path":"/dev/sdb","type":"disk","size":500107862016,"ro":true,"tran":"sata","model":"Samsung SSD 860","fstype":null,"mountpoints":[null]},
+      {"name":"sdc","path":"/dev/sdc","type":"disk","size":250059350016,"ro":false,"tran":"sata","model":"Mystery Disk","fstype":null,"mountpoints":[null]}
+   ]
+}

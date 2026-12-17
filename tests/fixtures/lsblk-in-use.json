@@ -1,0 +1,21 @@
+{
+   "blockdevices": [
+      {"name":"nvme0n1","path":"/dev/nvme0n1","type":"disk","size":1000204886016,"ro":false,"tran":"nvme","model":"WD_BLACK SN850X 1000GB","fstype":null,"mountpoints":[null],
+       "children":[
+         {"name":"nvme0n1p1","path":"/dev/nvme0n1p1","type":"part","size":536870912,"ro":false,"tran":null,"model":null,"fstype":"vfat","mountpoints":[null]},
+         {"name":"nvme0n1p2","path":"/dev/nvme0n1p2","type":"part","size":999000000000,"ro":false,"tran":null,"model":null,"fstype":"btrfs","mountpoints":["/"]}
+       ]},
+      {"name":"sda","path":"/dev/sda","type":"disk","size":500107862016,"ro":false,"tran":"sata","model":"CT500MX500SSD1","fstype":null,"mountpoints":[null],
+       "children":[
+         {"name":"sda1","path":"/dev/sda1","type":"part","size":8589934592,"ro":false,"tran":null,"model":null,"fstype":"swap","mountpoints":[null]},
+         {"name":"sda2","path":"/dev/sda2","type":"part","size":491000000000,"ro":false,"tran":null,"model":null,"fstype":"ext4","mountpoints":[null]}
+       ]},
+      {"name":"vda","path":"/dev/vda","type":"disk","size":107374182400,"ro":false,"tran":null,"model":null,"fstype":null,"mountpoints":[null],
+       "children":[
+         {"name":"vda1","path":"/dev/vda1","type":"part","size":107373133824,"ro":false,"tran":null,"model":null,"fstype":"crypto_LUKS","mountpoints":[null],
+          "children":[
+            {"name":"cryptdata","path":"/dev/mapper/cryptdata","type":"crypt","size":107371036672,"ro":false,"tran":null,"model":null,"fstype":"ext4","mountpoints":[null]}
+          ]}
+       ]}
+   ]
+}
