@@ -75,8 +75,10 @@ pub fn handle(app: &mut App, key: KeyEvent) -> bool {
             field(app, here).pop();
         }
         KeyCode::Enter | KeyCode::Tab => {
-            if !problems(app).is_empty() {
-                app.toast = Some(app.strings().toast_passphrase.to_string());
+            if let Some(p) = problems(app).first() {
+                let s = app.strings();
+                let why = if *p == Problem::PassphraseTooShort { s.toast_pass_short } else { s.toast_pass_mismatch };
+                app.toast = Some(why.to_string());
             } else if key.code == KeyCode::Enter {
                 app.next(StepId::Storage);
             } else {
@@ -141,12 +143,22 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings)
                 _ => None,
             };
             if let Some((msg, color)) = note {
-                text(buf, area, area.x + 41, y, w.saturating_sub(41), msg, theme.fg(color));
+                // Beside the input when there is room, else on the line under it.
+                if w >= 41 + unicode_width::UnicodeWidthStr::width(msg) {
+                    text(buf, area, area.x + 41, y, w - 41, msg, theme.fg(color));
+                } else {
+                    y += 1;
+                    text(buf, area, area.x + 3, y, w - 3, msg, theme.fg(color));
+                }
             }
         }
-        for line in super::wrap(s.enc_warn, w - 3) {
-            y += 1;
-            text(buf, area, area.x + 3, y, w - 3, &line, theme.fg(DIM));
+        // The reminder gives way to the notes and the bootloader on a short screen.
+        let warn = super::wrap(s.enc_warn, w - 3);
+        if y + warn.len() as u16 + 3 < area.y + area.height {
+            for line in warn {
+                y += 1;
+                text(buf, area, area.x + 3, y, w - 3, &line, theme.fg(DIM));
+            }
         }
     }
 

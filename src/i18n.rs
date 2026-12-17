@@ -106,7 +106,8 @@ pub struct Strings {
     pub pass_short: &'static str,
     pub enc_warn: &'static str,
     pub boot_section: &'static str,
-    pub toast_passphrase: &'static str,
+    pub toast_pass_short: &'static str,
+    pub toast_pass_mismatch: &'static str,
 }
 
 impl Strings {
@@ -227,7 +228,8 @@ static EN: Strings = Strings {
     pass_short: "✗ at least 8 characters",
     enc_warn: "Asked at every boot. If you lose it, there is no recovery.",
     boot_section: "Bootloader",
-    toast_passphrase: "Fix the passphrase first",
+    toast_pass_short: "Passphrase: at least 8 characters",
+    toast_pass_mismatch: "The passphrases don't match",
 };
 
 static ES: Strings = Strings {
@@ -336,7 +338,8 @@ static ES: Strings = Strings {
     pass_short: "✗ mínimo 8 caracteres",
     enc_warn: "Se pide en cada arranque. Si la perdés, no hay recuperación.",
     boot_section: "Bootloader",
-    toast_passphrase: "Arreglá la passphrase primero",
+    toast_pass_short: "Passphrase: mínimo 8 caracteres",
+    toast_pass_mismatch: "Las passphrases no coinciden",
 };
 
 pub fn strings(lang: Lang) -> &'static Strings {

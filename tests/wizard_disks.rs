@@ -280,3 +280,22 @@ fn storage_without_encryption_never_blocks() {
     press(&mut a, "enter");
     assert_eq!(a.screen, Screen::Step(StepId::User));
 }
+
+#[test]
+fn passphrase_notes_are_readable_at_80x24() {
+    let mut a = at_storage();
+    press(&mut a, "down down left down abcde");
+    let out = render_to_string(|f| a.draw(f), 80, 24);
+    assert!(out.contains("✗ mínimo 8 caracteres"), "{out}");
+    assert!(out.contains("BOOTLOADER"));
+    press(&mut a, "enter");
+    assert_eq!(a.toast.as_deref(), Some("Passphrase: mínimo 8 caracteres"));
+    press(&mut a, "bs bs bs bs bs correct space horse down correct space hors");
+    let out = render_to_string(|f| a.draw(f), 80, 24);
+    assert!(out.contains("✗ no coinciden"), "{out}");
+    assert!(out.contains("BOOTLOADER"));
+    press(&mut a, "enter");
+    assert_eq!(a.toast.as_deref(), Some("Las passphrases no coinciden"));
+    press(&mut a, "e");
+    assert!(render_to_string(|f| a.draw(f), 80, 24).contains("✓ coinciden"));
+}
