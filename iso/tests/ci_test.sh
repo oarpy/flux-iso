@@ -30,6 +30,7 @@ check "v* tags" "'v\\*'"
 check "write perm" 'contents: write'
 check "gh release" 'gh release create'
 check "sha256" '\.sha256'
+check "python in test job" '--needed git rust shellcheck python'
 check_absent "no sudo" '\bsudo\b'
 if [ -f "$wf" ]; then
   bad="$(grep -E '^[[:space:]-]*uses:' "$wf" | grep -Ev 'uses:[[:space:]]*actions/' || true)"
