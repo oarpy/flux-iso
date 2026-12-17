@@ -42,7 +42,7 @@ done
 [ -e "$FLUX_QEMU_OUT" ] && { FAIL=$((FAIL + 1)); echo "FAIL: --print must not create work dirs"; } || PASS=$((PASS + 1))
 
 # --- an unwritable output dir fails up front with a hint (iso/out is root-owned after sudo build.sh)
-ro="$tmp/ro"; mkdir "$ro"; : >"$tmp/code.fd"; : >"$tmp/vars.fd"; chmod 555 "$ro"
+ro="$tmp/ro"; : >"$ro"; : >"$tmp/code.fd"; : >"$tmp/vars.fd"
 stubq="$tmp/stub-ro"; mkdir "$stubq"
 for b in qemu-system-x86_64 socat; do printf '#!/bin/sh\nexit 0\n' >"$stubq/$b"; chmod +x "$stubq/$b"; done
 rc=0; out="$(PATH="$stubq:$PATH" FLUX_QEMU_OUT="$ro/qemu" FLUX_QEMU_OVMF_CODE="$tmp/code.fd" FLUX_QEMU_OVMF_VARS="$tmp/vars.fd" \
@@ -51,7 +51,6 @@ assert_eq "unwritable out exits 1" 1 "$rc"
 assert_contains "unwritable out names the dir" "$ro/qemu" "$out"
 assert_contains "unwritable out hints chown" "chown" "$out"
 assert_not_contains "unwritable out does not boot" "PASS" "$out"
-chmod 755 "$ro"
 
 out="$(bash "$script" --print --case offline "$iso" 2>&1)"
 assert_contains "offline has -nic none" "-nic none" "$out"
