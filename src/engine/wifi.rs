@@ -32,9 +32,10 @@ fn decode_escapes(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// iwd's profile name (without `.psk`): the ssid when it is only `[A-Za-z0-9_-]`, else `=` + hex of its bytes.
+/// iwd's profile name (without `.psk`), per iwd.network(5): the ssid verbatim when it is only ASCII
+/// alphanumerics, spaces, `_` or `-`, else `=` + lowercase hex of its bytes.
 pub fn iwd_file_name(ssid: &str) -> String {
-    if !ssid.is_empty() && ssid.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+    if !ssid.is_empty() && ssid.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '_' | '-')) {
         ssid.to_string()
     } else {
         let hex: String = ssid.bytes().map(|b| format!("{b:02x}")).collect();
@@ -97,8 +98,9 @@ mod tests {
     #[test]
     fn iwd_names() {
         assert_eq!(iwd_file_name("HomeNet"), "HomeNet");
-        assert_eq!(iwd_file_name("My Net"), "=4d79204e6574");
-        assert_eq!(iwd_file_name("Café"), "=436166c3a9");
+        assert_eq!(iwd_file_name("Home Wifi"), "Home Wifi");
+        assert_eq!(iwd_file_name("Café 5G"), "=436166c3a9203547");
+        assert_eq!(iwd_file_name("a.b"), "=612e62");
         assert_eq!(iwd_file_name("a/b"), "=612f62");
     }
 

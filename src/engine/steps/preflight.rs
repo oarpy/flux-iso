@@ -2,6 +2,8 @@
 
 use crate::engine::job::{Job, StepError, StepResult};
 use crate::engine::{Ctx, exec::ExecMode};
+use crate::mode::{Mode, SimReason};
+use crate::plan::validate::validate_plan;
 use crate::plan::{Distro, Filesystem};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -63,6 +65,15 @@ pub fn problems(ctx: &Ctx, has_command: &dyn Fn(&str) -> bool) -> Vec<String> {
 
 pub fn run(job: &mut Job) -> StepResult {
     let ctx = job.ctx;
+    if let Some(inv) = &ctx.inventory {
+        let mode = if job.sim() { Mode::Simulation(SimReason::DryRunFlag) } else { Mode::Real };
+        let bad = validate_plan(&ctx.plan, inv, &mode);
+        if !bad.is_empty() {
+            let text = bad.iter().map(|p| format!("{p:?}")).collect::<Vec<_>>().join("; ");
+            job.note(&format!("Preflight: the plan is not valid: {text}"));
+            return Err(StepError(format!("the plan is not valid: {text}")));
+        }
+    }
     let found = problems(ctx, &|c| on_path(&ctx.facts.path, c));
     if found.is_empty() {
         job.note("Preflight checks passed.");
@@ -115,6 +126,7 @@ mod tests {
             flux_dir: "/flux".into(),
             firstboot_dir: "/fb".into(),
             facts: Facts { root: false, live_iso: false, uefi: false, online: false, path: String::new() },
+            inventory: None,
         }
     }
 

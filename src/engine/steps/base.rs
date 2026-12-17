@@ -154,6 +154,7 @@ mod tests {
             flux_dir: "/flux".into(),
             firstboot_dir: "/firstboot".into(),
             facts: Facts { root: true, live_iso: true, uefi: true, online: true, path: String::new() },
+            inventory: None,
         }
     }
 

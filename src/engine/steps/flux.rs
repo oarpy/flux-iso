@@ -4,6 +4,7 @@ use crate::engine::exec::FileBody;
 use crate::engine::job::{Job, StepError, StepResult};
 use crate::engine::{TARGET, wifi};
 use crate::plan::Compositor;
+use crate::plan::validate::username_problem;
 
 pub const CLONE_DEST: &str = ".cache/flux-installer";
 pub const FIRSTBOOT_SCRIPT: &str = "flux-firstboot";
@@ -12,6 +13,9 @@ pub const FIRSTBOOT_ENV: &str = "/etc/flux-iso/firstboot.env";
 
 /// The env file of the first-boot script: plain `KEY=value` lines, parsed literally (never sourced).
 pub fn firstboot_env(user: &str, compositor: Compositor, pkgs: &[String]) -> Result<String, StepError> {
+    if username_problem(user).is_some() {
+        return Err(StepError(format!("invalid user name for the first-boot file: {user:?}")));
+    }
     for p in pkgs {
         let ok = !p.is_empty() && p.chars().all(|c| matches!(c, 'a'..='z' | '0'..='9' | '@' | '.' | '_' | '+' | '-'));
         if !ok {
@@ -93,5 +97,8 @@ mod tests {
         assert!(firstboot_env("a", Compositor::Hyprland, &[]).unwrap().ends_with("FLUX_OPTIONAL_PKGS=\"\"\n"));
         assert!(firstboot_env("a", Compositor::Hyprland, &["a\"b".into()]).is_err());
         assert!(firstboot_env("a", Compositor::Hyprland, &["$(x)".into()]).is_err());
+        for bad in ["", "Bad", "a\nFLUX_X=1", "root", "a b"] {
+            assert!(firstboot_env(bad, Compositor::Hyprland, &[]).is_err(), "{bad:?}");
+        }
     }
 }

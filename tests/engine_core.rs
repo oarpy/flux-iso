@@ -44,8 +44,22 @@ fn facts(ok: bool) -> Facts {
     Facts { root: ok, live_iso: ok, uefi: ok, online: ok, path: String::new() }
 }
 
+/// The fixture inventory, made to know the plan's disks, locale, keymap and time zone.
+fn inventory_for(plan: &Plan) -> flux_iso::probe::Inventory {
+    let mut inv = common::fixture_inventory();
+    let template = inv.disks[0].clone();
+    let mut ids = vec![plan.system_disk.clone()];
+    ids.extend(plan.home_disk.clone());
+    inv.disks = ids.into_iter().map(|id| flux_iso::probe::disks::Disk { id, ..template.clone() }).collect();
+    inv.locales.push(plan.locale.clone());
+    inv.keymaps.push(plan.keymap.clone());
+    inv.timezones.push(plan.timezone.clone());
+    inv
+}
+
 fn ctx(plan: Plan, ok: bool) -> Ctx {
-    Ctx::new(plan, &common::fixture_inventory(), "/flux".into(), "/firstboot".into(), facts(ok))
+    let inv = inventory_for(&plan);
+    Ctx::new(plan, &inv, "/flux".into(), "/firstboot".into(), facts(ok))
 }
 
 fn secrets(plan: &Plan) -> Secrets {
@@ -571,4 +585,29 @@ fn flux_step_real_mode_needs_the_flux_dir() {
     let err = flux_iso::engine::steps::flux::flux(&mut job).unwrap_err();
     assert!(err.0.contains("/usr/share/flux-iso/flux"), "{}", err.0);
     assert!(!exec.0.transcript().contains("cp -a"));
+}
+
+#[test]
+fn flux_step_finds_the_iwd_file_of_an_ssid_with_a_space() {
+    let iw = "phy#0\n\tInterface wlan0\n\t\tssid Home Wifi\n";
+    let (t, log) = flux_run(FixtureRoot.path(), HashMap::from([("iw dev".into(), iw.into())]));
+    assert!(t.contains("> /mnt/etc/NetworkManager/system-connections/Home Wifi.nmconnection (0600)"), "{t}");
+    assert!(t.contains("    | psk=<oculta>"));
+    assert!(!t.contains("spaced pass phrase") && !log.contains("spaced pass phrase"));
+}
+
+#[test]
+fn an_invalid_plan_stops_at_preflight_before_touching_disks() {
+    for edit in [(|p: &mut Plan| p.username = "Bad User".into()) as fn(&mut Plan), |p: &mut Plan| {
+        p.hostname = "Bad_Host".into()
+    }] {
+        let mut p = plan();
+        edit(&mut p);
+        let (c, s) = (ctx(p.clone(), true), secrets(&p));
+        let (res, t) = simulate(&c, &s, FixtureRoot.path(), HashMap::new());
+        let err = res.unwrap_err();
+        assert_eq!(err.step, Step::Preflight);
+        assert!(err.error.contains("not valid"), "{}", err.error);
+        assert!(!t.contains("wipefs") && !t.contains("sgdisk"), "{t}");
+    }
 }

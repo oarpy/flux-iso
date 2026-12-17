@@ -115,12 +115,23 @@ pub struct Ctx {
     pub flux_dir: PathBuf,
     pub firstboot_dir: PathBuf,
     pub facts: Facts,
+    /// What the plan was validated against; `Ctx::new` always sets it.
+    pub inventory: Option<Inventory>,
 }
 
 impl Ctx {
     pub fn new(plan: Plan, inv: &Inventory, flux_dir: PathBuf, firstboot_dir: PathBuf, facts: Facts) -> Ctx {
         let nvidia = nvidia_setup(plan.distro, &inv.nvidia);
-        Ctx { plan, cpu_level: inv.cpu_level, cpu_vendor: inv.cpu_vendor, nvidia, flux_dir, firstboot_dir, facts }
+        Ctx {
+            plan,
+            cpu_level: inv.cpu_level,
+            cpu_vendor: inv.cpu_vendor,
+            nvidia,
+            flux_dir,
+            firstboot_dir,
+            facts,
+            inventory: Some(inv.clone()),
+        }
     }
 }
 
