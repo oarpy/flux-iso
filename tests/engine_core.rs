@@ -8,6 +8,15 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc::channel;
 
+/// The fixture root (holds `etc/pacman.conf`); the simulation only reads from it.
+struct FixtureRoot;
+
+impl FixtureRoot {
+    fn path(&self) -> &Path {
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/root"))
+    }
+}
+
 const SYS: &str = "/dev/disk/by-id/nvme-SYS";
 const HOME: &str = "/dev/disk/by-id/ata-HOME";
 
@@ -86,7 +95,7 @@ impl Exec for FakeReal {
 fn encrypted_btrfs_with_home_disk_runs_in_order() {
     let p = plan();
     let (c, s) = (ctx(p.clone(), true), secrets(&p));
-    let dir = tempfile::tempdir().unwrap();
+    let dir = FixtureRoot;
     let (res, t) = simulate(&c, &s, dir.path(), HashMap::new());
     assert!(res.is_ok(), "{res:?}");
     let sgdisk_sys = format!(
@@ -141,7 +150,7 @@ fn unencrypted_ext4_with_sized_root() {
     p.filesystem = Filesystem::Ext4;
     p.root_size_gib = Some(100);
     let (c, s) = (ctx(p.clone(), true), secrets(&p));
-    let dir = tempfile::tempdir().unwrap();
+    let dir = FixtureRoot;
     let (res, t) = simulate(&c, &s, dir.path(), HashMap::new());
     assert!(res.is_ok());
     assert!(t.contains("--new=2:0:+100G --typecode=2:8300"));
@@ -154,7 +163,7 @@ fn unencrypted_ext4_with_sized_root() {
 fn partuuids_are_remembered_lowercase() {
     let p = plan();
     let (c, s) = (ctx(p.clone(), true), secrets(&p));
-    let dir = tempfile::tempdir().unwrap();
+    let dir = FixtureRoot;
     let mut exec = SimExec::new(dir.path())
         .with_outputs(HashMap::from([(format!("lsblk -nro PARTUUID {SYS}"), "\nABCD-01\nEF-02\n".to_string())]));
     let log = Log::memory();
@@ -168,7 +177,7 @@ fn partuuids_are_remembered_lowercase() {
 fn a_failing_step_cleans_up_and_reports() {
     let p = plan();
     let (c, s) = (ctx(p.clone(), true), secrets(&p));
-    let dir = tempfile::tempdir().unwrap();
+    let dir = FixtureRoot;
     let mut exec = SimExec::new(dir.path()).fail_on("mkfs.btrfs");
     let log = Log::memory();
     let (tx, rx) = channel();
@@ -191,7 +200,7 @@ fn a_failing_step_cleans_up_and_reports() {
 fn preflight_in_simulation_continues_despite_problems() {
     let p = plan();
     let (c, s) = (ctx(p.clone(), false), secrets(&p));
-    let dir = tempfile::tempdir().unwrap();
+    let dir = FixtureRoot;
     let mut exec = SimExec::new(dir.path());
     let log = Log::memory();
     run(&c, &s, &mut exec, &log, None).unwrap();
@@ -203,7 +212,7 @@ fn preflight_in_simulation_continues_despite_problems() {
 fn preflight_fails_in_real_mode_with_problems() {
     let p = plan();
     let (c, s) = (ctx(p.clone(), false), secrets(&p));
-    let dir = tempfile::tempdir().unwrap();
+    let dir = FixtureRoot;
     let mut exec = FakeReal(SimExec::new(dir.path()));
     let log = Log::memory();
     let err = run(&c, &s, &mut exec, &log, None).unwrap_err();
@@ -227,10 +236,76 @@ fn secrets_never_render() {
 fn spawn_streams_progress_and_lines() {
     let p = plan();
     let (c, s) = (ctx(p.clone(), true), secrets(&p));
-    let dir = tempfile::tempdir().unwrap();
+    let dir = FixtureRoot;
     let rx = flux_iso::engine::spawn(c, s, Box::new(SimExec::new(dir.path())), Log::memory());
     let events: Vec<Progress> = rx.iter().collect();
     assert!(events.contains(&Progress::Started(Step::Preflight)));
     assert!(events.iter().any(|e| matches!(e, Progress::Line(l) if l.starts_with("== [1/14] preflight"))));
     assert!(matches!(events.last(), Some(Progress::Done(_))));
+}
+
+#[test]
+fn cachyos_repositories_packages_and_fstab() {
+    let p = plan();
+    let (c, s) = (ctx(p.clone(), true), secrets(&p));
+    let (res, t) = simulate(&c, &s, FixtureRoot.path(), HashMap::new());
+    assert!(res.is_ok(), "{res:?}");
+    let wanted: Vec<String> = [
+        "$ pacman-key --recv-keys F3B607488DB35A47 --keyserver keyserver.ubuntu.com",
+        "$ pacman-key --lsign-key F3B607488DB35A47",
+        "> /etc/pacman.conf (0644)",
+        "Server = https://mirror.cachyos.org/repo/$arch/$repo",
+        "$ pacman -Sy --noconfirm --needed cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist",
+        "> /etc/pacman.conf (0644)",
+        "Architecture = x86_64 x86_64_v3",
+        "[cachyos-v3]",
+        "$ pacman -Sy\n",
+        "$ pacstrap /mnt base linux-cachyos",
+        "> /mnt/etc/pacman.conf (0644)",
+        "[cachyos-v3]",
+        "$ arch-chroot /mnt pacman-key --populate archlinux cachyos",
+        "$ arch-chroot /mnt chwd -a",
+        "? genfstab -U /mnt",
+        "> /mnt/etc/fstab (0644)",
+    ]
+    .map(String::from)
+    .to_vec();
+    in_order(&t, &wanted);
+    assert!(!t.contains("pacstrap -K"));
+}
+
+#[test]
+fn arch_has_no_repositories_and_uses_keyring_flag() {
+    let mut p = plan();
+    p.distro = Distro::Arch;
+    let (c, s) = (ctx(p.clone(), true), secrets(&p));
+    let (res, t) = simulate(&c, &s, FixtureRoot.path(), HashMap::new());
+    assert!(res.is_ok(), "{res:?}");
+    assert!(t.contains("$ pacstrap -K /mnt base linux linux-firmware"));
+    assert!(!t.contains("pacman-key") && !t.contains("chwd"));
+}
+
+#[test]
+fn cachyos_without_pacman_conf_fails_at_repositories() {
+    let p = plan();
+    let (c, s) = (ctx(p.clone(), true), secrets(&p));
+    let dir = tempfile::tempdir().unwrap();
+    let mut exec = SimExec::new(dir.path());
+    let err = run(&c, &s, &mut exec, &Log::memory(), None).unwrap_err();
+    assert_eq!(err.step, Step::Repositories);
+}
+
+#[test]
+fn real_mode_empty_genfstab_fails() {
+    let p = plan();
+    let (c, s) = (ctx(p.clone(), true), secrets(&p));
+    let mut exec = FakeReal(
+        SimExec::new(FixtureRoot.path()).with_outputs(HashMap::from([("genfstab -U /mnt".into(), "  \n".into())])),
+    );
+    let log = Log::memory();
+    let mut job =
+        flux_iso::engine::job::Job { ctx: &c, secrets: &s, exec: &mut exec, log: &log, erased_partuuids: vec![] };
+    let err = flux_iso::engine::steps::base::fstab(&mut job).unwrap_err();
+    assert!(err.0.contains("genfstab produced nothing"));
+    assert!(!exec.0.transcript().contains("> /mnt/etc/fstab"));
 }

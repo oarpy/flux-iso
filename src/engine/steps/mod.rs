@@ -1,5 +1,6 @@
 //! The 14 steps. Each is a function over a `Job`.
 
+pub mod base;
 pub mod finalize;
 pub mod preflight;
 pub mod storage;
@@ -16,9 +17,6 @@ macro_rules! pending {
     };
 }
 
-pending!(pending_repositories, "repositories");
-pending!(pending_packages, "packages");
-pending!(pending_fstab, "fstab");
 pending!(pending_system, "system");
 pending!(pending_users, "users");
 pending!(pending_bootloader, "bootloader");
@@ -32,9 +30,9 @@ pub fn step_fn(step: Step) -> fn(&mut Job) -> StepResult {
         Step::Encrypt => storage::encrypt,
         Step::Format => storage::format,
         Step::Mount => storage::mount,
-        Step::Repositories => pending_repositories,
-        Step::Packages => pending_packages,
-        Step::Fstab => pending_fstab,
+        Step::Repositories => base::repositories,
+        Step::Packages => base::packages_step,
+        Step::Fstab => base::fstab,
         Step::System => pending_system,
         Step::Users => pending_users,
         Step::Bootloader => pending_bootloader,
