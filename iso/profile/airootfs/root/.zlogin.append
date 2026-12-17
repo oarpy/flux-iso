@@ -1,0 +1,1 @@
+if [[ $(tty) == /dev/tty1 && ! -e /run/flux-iso/session-ran ]]; then mkdir -p /run/flux-iso && touch /run/flux-iso/session-ran && /usr/local/bin/flux-iso-session; fi

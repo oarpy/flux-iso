@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# Live session launcher: runs the installer in cage + foot (or on the Linux
+# console) and loops on relaunch requests (exit code 75).
+set -euo pipefail
+
+ROOT=${FLUX_ISO_ROOT:-}
+RUN="$ROOT/run/flux-iso"
+MAX_ROUNDS=8
+self="$(readlink -f -- "${BASH_SOURCE[0]}")"
+
+# --inner: runs inside foot; hands the installer's exit code back through a file.
+if [ "${1:-}" = "--inner" ]; then
+  shift
+  mkdir -p "$RUN"
+  code=0
+  flux-iso "$@" || code=$?
+  printf '%s\n' "$code" >"$RUN/exit"
+  exit "$code"
+fi
+
+mkdir -p "$RUN"
+
+# --- test mode (QEMU fw_cfg flag)
+test_mode=0
+modprobe qemu_fw_cfg >/dev/null 2>&1 || true
+flag="$ROOT/sys/firmware/qemu_fw_cfg/by_name/opt/org.oarpy.flux-iso/test/raw"
+if [ -f "$flag" ] && [ "$(tr -d '[:space:]' <"$flag" 2>/dev/null || true)" = "1" ]; then
+  test_mode=1
+fi
+
+marker() {
+  [ "$test_mode" -eq 1 ] || return 0
+  printf 'FLUX-ISO-TEST %s\n' "$1" >>"$ROOT/dev/ttyS0" 2>/dev/null || true
+}
+
+state="$(mktemp -d)"
+watcher=""
+cleanup() {
+  if [ -n "$watcher" ]; then kill "$watcher" 2>/dev/null || true; fi
+  rm -rf "$state"
+}
+trap cleanup EXIT
+
+# Emit `ready` once per round and `screen=<slug>` on each change.
+poll_markers() {
+  local s
+  if [ -e "$RUN/ready" ]; then
+    if (set -o noclobber; : >"$state/ready") 2>/dev/null; then marker ready; fi
+  fi
+  if [ -f "$RUN/screen" ]; then
+    s="$(head -n1 "$RUN/screen" 2>/dev/null | tr -d '\r' || true)"
+    if [ -n "$s" ] && [ "$s" != "$(cat "$state/screen" 2>/dev/null || true)" ]; then
+      printf '%s' "$s" >"$state/screen"
+      marker "screen=$s"
+    fi
+  fi
+}
+
+if [ "$test_mode" -eq 1 ]; then
+  (
+    while :; do poll_markers; sleep 0.5; done
+  ) >/dev/null 2>&1 &
+  watcher=$!
+fi
+
+has_graphics() {
+  local w
+  compgen -G "$ROOT/dev/dri/card*" >/dev/null || return 1
+  if [ -r "$ROOT/proc/cmdline" ]; then
+    for w in $(cat "$ROOT/proc/cmdline"); do
+      [ "$w" = "nomodeset" ] && return 1
+    done
+  fi
+  return 0
+}
+
+# Read only the four XKB_DEFAULT_* keys from xkb.env, one line at a time.
+# The file is data: never sourced or evaluated.
+load_xkb() {
+  local k v
+  unset XKB_DEFAULT_LAYOUT XKB_DEFAULT_MODEL XKB_DEFAULT_VARIANT XKB_DEFAULT_OPTIONS
+  [ -f "$RUN/xkb.env" ] || return 0
+  while IFS='=' read -r k v || [ -n "$k" ]; do
+    case "$k" in
+      XKB_DEFAULT_LAYOUT | XKB_DEFAULT_MODEL | XKB_DEFAULT_VARIANT | XKB_DEFAULT_OPTIONS) ;;
+      *) continue ;;
+    esac
+    if [[ "$v" =~ ^[A-Za-z0-9_+,:.-]*$ ]]; then
+      export "$k=$v"
+    fi
+  done <"$RUN/xkb.env"
+}
+
+force_console=0
+resume=0
+round=0
+while [ "$round" -lt "$MAX_ROUNDS" ]; do
+  round=$((round + 1))
+  rm -f "$RUN/ready" "$RUN/exit" "$state/ready"
+
+  mode=console
+  if [ "$force_console" -eq 0 ] && has_graphics; then mode=cage; fi
+
+  code=0
+  while :; do
+    args=(--live "$mode" --experimental-install)
+    [ "$test_mode" -eq 1 ] && args+=(--dry-run)
+    [ "$resume" -eq 1 ] && args+=(--resume "$RUN/resume.json")
+
+    marker "session=$mode"
+    if [ "$mode" = cage ]; then
+      load_xkb
+      rc=0
+      cage -s -- foot -- "$self" --inner "${args[@]}" || rc=$?
+      poll_markers
+      if [ -f "$RUN/exit" ]; then
+        code="$(head -n1 "$RUN/exit")"
+        [[ "$code" =~ ^[0-9]+$ ]] || code=1
+      elif [ -e "$RUN/ready" ]; then
+        code=$rc
+      else
+        # cage never got the installer up: use the console instead.
+        marker cage-failed
+        force_console=1
+        mode=console
+        rm -f "$RUN/ready" "$RUN/exit" "$state/ready"
+        continue
+      fi
+    else
+      setfont ter-v20n >/dev/null 2>&1 || true
+      TERM=linux flux-iso "${args[@]}" || code=$?
+      poll_markers
+    fi
+    break
+  done
+  marker "exit=$code"
+
+  if [ "$code" -eq 75 ]; then
+    resume=1
+    continue
+  fi
+  if [ "$code" -eq 2 ] && [ "$resume" -eq 1 ]; then
+    # Bad or corrupt resume file: start fresh, once.
+    rm -f "$RUN/resume.json"
+    resume=0
+    continue
+  fi
+  break
+done
+
+echo "The installer closed. Type flux-iso-session to open it again."
+echo "El instalador se cerró. Escribí flux-iso-session para abrirlo de nuevo."
