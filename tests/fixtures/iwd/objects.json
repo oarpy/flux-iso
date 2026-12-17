@@ -1,0 +1,117 @@
+{
+ "type": "a{oa{sa{sv}}}",
+ "data": [
+  {
+   "/net/connman/iwd/0": {
+    "net.connman.iwd.Adapter": {
+     "Powered": {
+      "type": "b",
+      "data": true
+     }
+    }
+   },
+   "/net/connman/iwd/0/4": {
+    "net.connman.iwd.Device": {
+     "Name": {
+      "type": "s",
+      "data": "wlan0"
+     },
+     "Powered": {
+      "type": "b",
+      "data": true
+     }
+    },
+    "net.connman.iwd.Station": {
+     "State": {
+      "type": "s",
+      "data": "disconnected"
+     },
+     "Scanning": {
+      "type": "b",
+      "data": false
+     }
+    }
+   },
+   "/net/connman/iwd/0/4/0_x": {
+    "net.connman.iwd.Network": {
+     "Name": {
+      "type": "s",
+      "data": "Casa"
+     },
+     "Type": {
+      "type": "s",
+      "data": "psk"
+     },
+     "Connected": {
+      "type": "b",
+      "data": false
+     },
+     "Device": {
+      "type": "o",
+      "data": "/net/connman/iwd/0/4"
+     }
+    }
+   },
+   "/net/connman/iwd/0/4/1_x": {
+    "net.connman.iwd.Network": {
+     "Name": {
+      "type": "s",
+      "data": "Café 5G"
+     },
+     "Type": {
+      "type": "s",
+      "data": "psk"
+     },
+     "Connected": {
+      "type": "b",
+      "data": false
+     },
+     "Device": {
+      "type": "o",
+      "data": "/net/connman/iwd/0/4"
+     }
+    }
+   },
+   "/net/connman/iwd/0/4/2_x": {
+    "net.connman.iwd.Network": {
+     "Name": {
+      "type": "s",
+      "data": "Cafe Libre"
+     },
+     "Type": {
+      "type": "s",
+      "data": "open"
+     },
+     "Connected": {
+      "type": "b",
+      "data": false
+     },
+     "Device": {
+      "type": "o",
+      "data": "/net/connman/iwd/0/4"
+     }
+    }
+   },
+   "/net/connman/iwd/0/4/3_x": {
+    "net.connman.iwd.Network": {
+     "Name": {
+      "type": "s",
+      "data": "Uni"
+     },
+     "Type": {
+      "type": "s",
+      "data": "8021x"
+     },
+     "Connected": {
+      "type": "b",
+      "data": false
+     },
+     "Device": {
+      "type": "o",
+      "data": "/net/connman/iwd/0/4"
+     }
+    }
+   }
+  }
+ ]
+}

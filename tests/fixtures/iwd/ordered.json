@@ -1,0 +1,23 @@
+{
+ "type": "a(on)",
+ "data": [
+  [
+   [
+    "/net/connman/iwd/0/4/0_x",
+    -5400
+   ],
+   [
+    "/net/connman/iwd/0/4/1_x",
+    -6500
+   ],
+   [
+    "/net/connman/iwd/0/4/2_x",
+    -7200
+   ],
+   [
+    "/net/connman/iwd/0/4/3_x",
+    -8000
+   ]
+  ]
+ ]
+}
