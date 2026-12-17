@@ -80,7 +80,7 @@ $ pacman -Sy --noconfirm --needed cachyos-keyring cachyos-mirrorlist cachyos-v3-
     | [extra]
     | Include = /etc/pacman.d/mirrorlist
 $ pacman -Sy
-$ pacstrap /mnt base linux-cachyos linux-firmware sudo networkmanager nano man-db cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist cachyos-settings mkinitcpio dosfstools btrfs-progs intel-ucode niri sddm cage foot git ttf-iosevka-nerd
+$ pacstrap /mnt base linux-cachyos linux-firmware sudo networkmanager nano man-db cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist cachyos-settings mkinitcpio dosfstools btrfs-progs intel-ucode niri sddm cage foot git ttf-iosevka-nerd polkit
 > /mnt/etc/pacman.conf (0644)
     | #
     | # /etc/pacman.conf

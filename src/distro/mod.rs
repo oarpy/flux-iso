@@ -5,7 +5,9 @@ pub mod pacman_conf;
 
 use crate::plan::{Compositor, Distro};
 
-pub const FIRSTBOOT_PACKAGES: [&str; 4] = ["cage", "foot", "git", "ttf-iosevka-nerd"];
+/// What `flux-firstboot` needs on the new system. Cage needs polkit (or the
+/// seatd service) to open its session as the new user.
+pub const FIRSTBOOT_PACKAGES: [&str; 5] = ["cage", "foot", "git", "ttf-iosevka-nerd", "polkit"];
 
 pub fn kernel(d: Distro) -> &'static str {
     match d {

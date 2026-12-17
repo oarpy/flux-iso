@@ -14,7 +14,7 @@ $ mkfs.fat -F 32 -n EFI /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T-pa
 $ mkfs.ext4 -F -L root /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T-part2
 $ mount /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T-part2 /mnt
 $ mount --mkdir -o fmask=0077,dmask=0077 /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T-part1 /mnt/boot
-$ pacstrap -K /mnt base linux linux-firmware sudo networkmanager nano man-db mkinitcpio dosfstools e2fsprogs intel-ucode sway sddm cage foot git ttf-iosevka-nerd
+$ pacstrap -K /mnt base linux linux-firmware sudo networkmanager nano man-db mkinitcpio dosfstools e2fsprogs intel-ucode sway sddm cage foot git ttf-iosevka-nerd polkit
 ? genfstab -U /mnt
 > /mnt/etc/fstab (0644)
     | # simulated: genfstab -U /mnt

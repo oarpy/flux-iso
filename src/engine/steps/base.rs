@@ -190,7 +190,8 @@ mod tests {
                 "cage",
                 "foot",
                 "git",
-                "ttf-iosevka-nerd"
+                "ttf-iosevka-nerd",
+                "polkit"
             ]
         );
     }
