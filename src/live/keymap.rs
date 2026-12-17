@@ -27,7 +27,7 @@ impl Xkb {
 }
 
 fn safe(v: &str) -> bool {
-    v.chars().all(|c| c.is_ascii_alphanumeric() || "_,:()+.-".contains(c))
+    v.chars().all(|c| c.is_ascii_alphanumeric() || "_+,:.-".contains(c))
 }
 
 /// The XKB settings for `keymap` from systemd's `kbd-model-map`. The parser is the engine's
@@ -55,7 +55,7 @@ pub enum KeymapApplied {
 
 impl Live {
     /// Applies the keymap chosen in step 2 to this live session.
-    pub fn apply_keymap(&self, keymap: &str, env: &dyn Fn(&str) -> Option<String>) -> KeymapApplied {
+    pub fn apply_keymap(&self, keymap: &str) -> KeymapApplied {
         let loaded = self.runner.output("loadkeys", &[keymap]);
         if self.session == Session::Console {
             return match loaded {
@@ -67,7 +67,7 @@ impl Live {
         let none = || KeymapApplied::Failed(format!("no graphical layout for {keymap}"));
         let Ok(map) = std::fs::read_to_string(self.root.join(MAP)) else { return none() };
         let Some(x) = xkb_for(&map, keymap) else { return none() };
-        let var = |k: &str| env(k).unwrap_or_default();
+        let var = |k: &str| (self.env)(k).unwrap_or_default();
         if var("XKB_DEFAULT_LAYOUT") == x.layout
             && var("XKB_DEFAULT_MODEL") == x.model
             && var("XKB_DEFAULT_VARIANT") == x.variant
@@ -132,10 +132,6 @@ mod tests {
         Live::new(session, root, dir.join("run"), Box::new(rec))
     }
 
-    fn no_env(_: &str) -> Option<String> {
-        None
-    }
-
     #[test]
     fn xkb_for_reads_the_table() {
         let x = xkb_for(MAP, "la-latin1").unwrap();
@@ -159,6 +155,7 @@ mod tests {
     fn odd_characters_are_refused() {
         assert_eq!(xkb_for("bad\tus;rm\tpc105\t-\t-\n", "bad"), None);
         assert_eq!(xkb_for("bad\tus\tpc105\t$(x)\t-\n", "bad"), None);
+        assert_eq!(xkb_for("bad\tus\tpc105\tv(1)\t-\n", "bad"), None);
     }
 
     #[test]
@@ -175,7 +172,7 @@ mod tests {
         let rec = Rec::default();
         let calls = rec.calls.clone();
         let l = live(Session::Console, t.path(), rec);
-        assert_eq!(l.apply_keymap("la-latin1", &no_env), KeymapApplied::Unchanged);
+        assert_eq!(l.apply_keymap("la-latin1"), KeymapApplied::Unchanged);
         assert_eq!(*calls.borrow(), ["loadkeys la-latin1"]);
         assert!(!t.path().join("run/xkb.env").exists());
     }
@@ -185,15 +182,15 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let rec = Rec { fail: Some("loadkeys la-latin1".into()), ..Rec::default() };
         let l = live(Session::Console, t.path(), rec);
-        assert_eq!(l.apply_keymap("la-latin1", &no_env), KeymapApplied::Failed("no such keymap".into()));
+        assert_eq!(l.apply_keymap("la-latin1"), KeymapApplied::Failed("no such keymap".into()));
     }
 
     #[test]
     fn cage_relaunches_when_the_layout_differs() {
         let t = tempfile::tempdir().unwrap();
-        let l = live(Session::Cage, t.path(), Rec::default());
-        let env = |k: &str| (k == "XKB_DEFAULT_LAYOUT").then(|| "us".to_string());
-        assert_eq!(l.apply_keymap("la-latin1", &env), KeymapApplied::Relaunch);
+        let mut l = live(Session::Cage, t.path(), Rec::default());
+        l.env = Box::new(|k| (k == "XKB_DEFAULT_LAYOUT").then(|| "us".to_string()));
+        assert_eq!(l.apply_keymap("la-latin1"), KeymapApplied::Relaunch);
         let file = t.path().join("run/xkb.env");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), xkb_for(MAP, "la-latin1").unwrap().env());
         assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o644);
@@ -203,14 +200,14 @@ mod tests {
     fn cage_with_the_layout_already_set_is_unchanged() {
         let t = tempfile::tempdir().unwrap();
         let rec = Rec { fail: Some("loadkeys la-latin1".into()), ..Rec::default() };
-        let l = live(Session::Cage, t.path(), rec);
-        let env = |k: &str| match k {
+        let mut l = live(Session::Cage, t.path(), rec);
+        l.env = Box::new(|k| match k {
             "XKB_DEFAULT_LAYOUT" => Some("latam".to_string()),
             "XKB_DEFAULT_MODEL" => Some("pc105".to_string()),
             "XKB_DEFAULT_OPTIONS" => Some("terminate:ctrl_alt_bksp".to_string()),
             _ => None,
-        };
-        assert_eq!(l.apply_keymap("la-latin1", &env), KeymapApplied::Unchanged);
+        });
+        assert_eq!(l.apply_keymap("la-latin1"), KeymapApplied::Unchanged);
         assert!(!t.path().join("run/xkb.env").exists());
     }
 
@@ -218,6 +215,6 @@ mod tests {
     fn cage_without_a_graphical_layout_fails() {
         let t = tempfile::tempdir().unwrap();
         let l = live(Session::Cage, t.path(), Rec::default());
-        assert_eq!(l.apply_keymap("zz", &no_env), KeymapApplied::Failed("no graphical layout for zz".into()));
+        assert_eq!(l.apply_keymap("zz"), KeymapApplied::Failed("no graphical layout for zz".into()));
     }
 }

@@ -95,9 +95,9 @@ fn live_with(session: Session, dir: &Path) -> (Live, Rc<RefCell<Vec<String>>>) {
 #[test]
 fn picking_a_keymap_under_cage_relaunches_at_the_timezone() {
     let t = tempfile::tempdir().unwrap();
-    let (l, _) = live_with(Session::Cage, t.path());
+    let (mut l, _) = live_with(Session::Cage, t.path());
+    l.env = Box::new(|_| None);
     let mut a = App::new(fixture_inventory(), SIM, Lang::Es, None, None).with_live(l);
-    // The test process has no XKB_DEFAULT_LAYOUT=latam, so cage must restart.
     assert!(matches!(press(&mut a, "enter enter es_AR enter tab la-latin1 enter"), Outcome::Relaunch));
     let r = Resume::load(&t.path().join("run").join(RESUME_FILE)).unwrap();
     assert_eq!(r.at, StepId::Timezone);
@@ -121,4 +121,21 @@ fn without_live_the_keymap_runs_nothing() {
     assert!(matches!(press(&mut a, "enter enter es_AR enter tab la-latin1 enter"), Outcome::Continue));
     assert_eq!(a.screen, Screen::Step(StepId::Timezone));
     assert!(a.pending.is_none());
+}
+
+#[test]
+fn picking_the_layout_cage_already_runs_does_not_relaunch() {
+    let t = tempfile::tempdir().unwrap();
+    let (mut l, _) = live_with(Session::Cage, t.path());
+    l.env = Box::new(|k| match k {
+        "XKB_DEFAULT_LAYOUT" => Some("latam".to_string()),
+        "XKB_DEFAULT_MODEL" => Some("pc105".to_string()),
+        "XKB_DEFAULT_OPTIONS" => Some("terminate:ctrl_alt_bksp".to_string()),
+        _ => None,
+    });
+    let mut a = App::new(fixture_inventory(), SIM, Lang::Es, None, None).with_live(l);
+    assert!(matches!(press(&mut a, "enter enter es_AR enter tab la-latin1 enter"), Outcome::Continue));
+    assert_eq!(a.screen, Screen::Step(StepId::Timezone));
+    assert!(a.pending.is_none());
+    assert!(!t.path().join("run/xkb.env").exists());
 }

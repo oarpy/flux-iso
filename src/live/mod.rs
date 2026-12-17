@@ -41,6 +41,9 @@ impl Session {
     }
 }
 
+/// Reads one environment variable.
+pub type EnvFn = Box<dyn Fn(&str) -> Option<String>>;
+
 /// The side effects that only make sense on the live ISO.
 pub struct Live {
     pub session: Session,
@@ -48,11 +51,13 @@ pub struct Live {
     pub run_dir: PathBuf,
     pub runner: Box<dyn Runner>,
     pub pause: fn(Duration),
+    /// Where the `XKB_DEFAULT_*` of the running session come from (the process environment on the ISO).
+    pub env: EnvFn,
 }
 
 impl Live {
     pub fn new(session: Session, root: PathBuf, run_dir: PathBuf, runner: Box<dyn Runner>) -> Live {
-        Live { session, root, run_dir, runner, pause: std::thread::sleep }
+        Live { session, root, run_dir, runner, pause: std::thread::sleep, env: Box::new(|k| std::env::var(k).ok()) }
     }
 
     /// The real machine: root `/`, the run dir `/run/flux-iso`, real commands. Only `run.rs` calls this.

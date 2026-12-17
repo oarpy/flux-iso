@@ -160,7 +160,7 @@ pub fn handle(app: &mut App, key: KeyEvent) -> bool {
 
 /// On the live ISO the keymap takes effect now; cage may have to restart for it. Then the next step.
 fn apply_live_keymap(app: &mut App, keymap: &str) {
-    let applied = app.live.as_ref().map(|l| l.apply_keymap(keymap, &|k| std::env::var(k).ok()));
+    let applied = app.live.as_ref().map(|l| l.apply_keymap(keymap));
     match applied {
         Some(KeymapApplied::Relaunch) => {
             let at = if app.return_to_summary { StepId::Summary } else { StepId::Timezone };
