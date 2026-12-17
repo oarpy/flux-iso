@@ -170,6 +170,24 @@ pub trait Exec: Send {
 
 pub struct RealExec;
 
+/// Reads raw bytes to EOF, decoding each line lossily, so the pipe is always drained.
+fn read_lines(pipe: impl std::io::Read, mut f: impl FnMut(&str)) {
+    let mut reader = BufReader::new(pipe);
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match reader.read_until(b'\n', &mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {
+                if buf.last() == Some(&b'\n') {
+                    buf.pop();
+                }
+                f(&String::from_utf8_lossy(&buf));
+            }
+        }
+    }
+}
+
 impl RealExec {
     fn spawn(cmd: &Cmd, log: &Log, capture: bool) -> Result<String, ExecError> {
         let shown = cmd.display();
@@ -181,32 +199,33 @@ impl RealExec {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(spawn_err)?;
-        if let (Some(secret), Some(mut stdin)) = (&cmd.stdin, child.stdin.take()) {
-            let _ = stdin.write_all(secret.expose().as_bytes());
-        }
+        let stdin = child.stdin.take();
         let stdout = child.stdout.take().expect("piped");
         let stderr = child.stderr.take().expect("piped");
-        let collected = std::thread::scope(|s| {
+        let (collected, stdin_err) = std::thread::scope(|s| {
+            let writer = s.spawn(|| match (&cmd.stdin, stdin) {
+                (Some(secret), Some(mut pipe)) => pipe.write_all(secret.expose().as_bytes()).err().map(|e| e.kind()),
+                _ => None,
+            });
             let out = s.spawn(|| {
                 let mut all = String::new();
-                for l in BufReader::new(stdout).lines().map_while(Result::ok) {
+                read_lines(stdout, |l| {
                     if capture {
-                        all.push_str(&l);
+                        all.push_str(l);
                         all.push('\n');
                     } else {
-                        log.line(&l);
+                        log.line(l);
                     }
-                }
+                });
                 all
             });
-            s.spawn(|| {
-                for l in BufReader::new(stderr).lines().map_while(Result::ok) {
-                    log.line(&l);
-                }
-            });
-            out.join().unwrap_or_default()
+            s.spawn(|| read_lines(stderr, |l| log.line(l)));
+            (out.join().unwrap_or_default(), writer.join().unwrap_or(None))
         });
         let status = child.wait().map_err(spawn_err)?;
+        if let Some(kind) = stdin_err {
+            return Err(ExecError::Spawn { cmd: shown, error: format!("could not write to its stdin ({kind})") });
+        }
         if status.success() { Ok(collected) } else { Err(ExecError::Failed { cmd: shown, code: status.code() }) }
     }
 }
@@ -426,6 +445,24 @@ mod tests {
         assert!(s.contains("<oculta>") && !s.contains("hunter2"));
         assert!(!log.text().contains("hunter2"));
         assert_eq!(r.output(&Cmd::new("sh", &["-c", "echo hi"]), &log).unwrap(), "hi\n");
+    }
+
+    #[test]
+    fn real_drains_invalid_utf8() {
+        let log = Log::memory();
+        let out = RealExec.output(&Cmd::new("sh", &["-c", "printf 'a\\377b\\nc\\n'"]), &log).unwrap();
+        assert_eq!(out, "a\u{fffd}b\nc\n");
+        RealExec.run(&Cmd::new("sh", &["-c", "printf 'x\\377\\n'; echo after >&2; echo more"]), &log).unwrap();
+        assert!(log.text().contains("after") && log.text().contains("more"));
+    }
+
+    #[test]
+    fn real_lost_stdin_secret_is_an_error() {
+        let log = Log::memory();
+        let secret = "s3cr3t".repeat(100_000);
+        let cmd = Cmd::new("sh", &["-c", "exec 0<&-; sleep 0.1"]).stdin(Secret::new(secret));
+        let err = RealExec.run(&cmd, &log).unwrap_err();
+        assert!(!err.to_string().contains("s3cr3t") && !log.text().contains("s3cr3t"));
     }
 
     #[test]
