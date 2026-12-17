@@ -206,11 +206,11 @@ fn a_passphrase_with_a_leading_space_and_a_backslash_survives_iwd_and_networkman
     let pass = " pw\\x   ";
     l.wifi_connect(&net("Casa", Security::Psk, CASA), Some(&Secret::new(pass))).unwrap();
     let text = std::fs::read_to_string(t.path().join("var/lib/iwd/Casa.psk")).unwrap();
-    assert_eq!(text, "[Security]\nPassphrase=\\spw\\\\x   \n");
+    assert_eq!(text, "[Security]\nPassphrase=\\spw\\\\x\\s\\s\\s\n");
     let read = iwd_passphrase(&text).unwrap();
     assert_eq!(read.expose(), pass);
     let body = nm_profile("Casa", read);
-    assert!(body.expose().contains("psk=\\spw\\\\x   \n"), "{}", body.expose());
+    assert!(body.expose().contains("psk=\\spw\\\\x\\s\\s\\s\n"), "{}", body.expose());
     assert!(body.redacted().contains("<oculta>") && !body.redacted().contains("pw"));
 }
 

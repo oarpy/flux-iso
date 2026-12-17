@@ -44,16 +44,17 @@ pub fn iwd_file_name(ssid: &str) -> String {
 }
 
 /// A value for an iwd profile or a NetworkManager keyfile (both GKeyFile style): backslash, tab, CR and LF
-/// are escaped, and a leading space is written `\s` (leading whitespace is ignored on reading).
+/// are escaped, and a leading or trailing space is written `\s` (leading whitespace is ignored on reading).
 pub fn escape_keyfile_value(v: &str) -> String {
     let mut out = String::with_capacity(v.len());
+    let trailing = v.trim_end_matches(' ').chars().count();
     for (i, c) in v.chars().enumerate() {
         match c {
             '\\' => out.push_str("\\\\"),
             '\t' => out.push_str("\\t"),
             '\r' => out.push_str("\\r"),
             '\n' => out.push_str("\\n"),
-            ' ' if i == 0 => out.push_str("\\s"),
+            ' ' if i == 0 || i >= trailing => out.push_str("\\s"),
             c => out.push(c),
         }
     }
@@ -112,6 +113,7 @@ pub fn nm_file_name(ssid: &str) -> String {
 }
 
 pub fn nm_profile(ssid: &str, psk: Secret) -> FileBody {
+    let ssid = escape_keyfile_value(ssid);
     FileBody(vec![
         Part::Text(format!(
             "[connection]\nid={ssid}\ntype=wifi\nautoconnect=true\n\n[wifi]\nmode=infrastructure\nssid={ssid}\n\n\
@@ -160,7 +162,7 @@ mod tests {
 
     #[test]
     fn keyfile_escapes_round_trip() {
-        assert_eq!(escape_keyfile_value(" pw\\x "), "\\spw\\\\x ");
+        assert_eq!(escape_keyfile_value(" pw\\x "), "\\spw\\\\x\\s");
         assert_eq!(escape_keyfile_value("a\tb\r\n"), "a\\tb\\r\\n");
         for v in [" pw\\x ", "a\\sb", "\\", "x\ty"] {
             assert_eq!(unescape_keyfile_value(&escape_keyfile_value(v)), v);
@@ -168,6 +170,12 @@ mod tests {
         assert_eq!(unescape_keyfile_value("  lead"), "lead");
         let p = iwd_passphrase("[Security]\nPassphrase=\\spw\\\\x \n").unwrap();
         assert_eq!(p.expose(), " pw\\x ");
+    }
+
+    #[test]
+    fn nm_profile_escapes_the_names() {
+        let body = nm_profile(" a\\b", Secret::new("s3cret"));
+        assert!(body.expose().contains("id=\\sa\\\\b\n") && body.expose().contains("ssid=\\sa\\\\b\n"));
     }
 
     #[test]
