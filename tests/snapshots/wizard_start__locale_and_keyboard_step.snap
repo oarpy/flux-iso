@@ -1,0 +1,34 @@
+---
+source: tests/wizard_start.rs
+expression: out
+---
+ █▀▀ █   █ █ ▀▄▀   Flux OS installer                                                         v0.1.0
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  step 2 of 9                              ◆ Simulation · no changes
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ ━━━━━━━━━━───────────────────────────────────────────────────────────────────────────────────  11%
+
+ Steps                        2/9 │ Language & keyboard
+ ──────────────────────────────── │ System language and keyboard. Try typing below.
+ ●  Distribution CachyOS          │
+ ▸  Language & keyboard           │ LANGUAGE
+ ○  Time zone                     │  ⌕ es_AR▏                                              1 of 2
+ ○  Disk                          │ ▌ ●  Español (Argentina)                          es_AR.UTF-8
+ ○  Storage                       │
+ ○  User                          │
+ ○  Compositor                    │
+ ○  Apps & agents                 │
+ ○  Summary                       │
+                                  │ KEYBOARD
+                                  │  ⌕                                                     3 of 3
+                                  │ ▌ ○  es
+                                  │   ○  la-latin1
+                                  │   ○  us
+                                  │
+                                  │
+                                  │
+                                  │  Try: Quick brown fox? áéíóú ñ @ # ~
+                                  │
+                                  │
+                                  │
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ Tab Language/Keyboard   ↑↓ Choose   Enter Next   Esc Back                ◆ Simulation · no changes

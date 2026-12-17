@@ -1,7 +1,7 @@
 //! Locales, keymaps, time zones and Flux's optional-apps catalog.
 
 use serde::Deserialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -70,9 +70,31 @@ pub fn timezones(zone1970_tab: &str) -> Vec<String> {
     zones.into_iter().collect()
 }
 
+/// First zone of each country in `zone1970.tab` (the first column may list several codes: `DE,DK,NO`).
+pub fn zone_by_country(zone1970_tab: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for line in zone1970_tab.lines().filter(|l| !l.starts_with('#')) {
+        let mut cols = line.split('\t');
+        let (Some(countries), Some(zone)) = (cols.next(), cols.nth(1)) else { continue };
+        for code in countries.split(',') {
+            out.entry(code.to_string()).or_insert_with(|| zone.to_string());
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_zone_per_country() {
+        let tab = "#c\nAR\t-3436-05827\tAmerica/Argentina/Buenos_Aires\tBA\nAR\t-3124-06411\tAmerica/Argentina/Cordoba\nDE,DK\t+5230+01322\tEurope/Berlin\n";
+        let m = zone_by_country(tab);
+        assert_eq!(m["AR"], "America/Argentina/Buenos_Aires");
+        assert_eq!(m["DK"], "Europe/Berlin");
+        assert!(!m.contains_key("FR"));
+    }
 
     #[test]
     fn locales_keep_utf8_only() {

@@ -202,6 +202,7 @@ mod tests {
             locales: vec!["es_ES.UTF-8".into()],
             keymaps: vec!["es".into()],
             timezones: vec!["Europe/Madrid".into()],
+            zone_by_country: Default::default(),
             apps: AppCatalog {
                 categories: vec![AppCategory {
                     id: "web".into(),

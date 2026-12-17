@@ -1,0 +1,34 @@
+---
+source: tests/wizard_start.rs
+expression: out
+---
+
+                                  ▄███▄
+                      ▄████████  ██▀▀██    ███████  ██       ██   ██  ██    ██
+                     ▄██         ██ ███    ██       ██       ██   ██   ▀█▄▄█▀
+                     ██          ████▀     ██████   ██       ██   ██     ██
+                     ██▄     ▄▄▄███▀       ██       ██       ██   ██   ▄█▀▀█▄
+                     ██████████▀▀██        ██       ███████  ▀█████▀  ██    ██
+                     ██          ██
+                     ██          ██▄ ▄▄▄   Instalador del sistema
+                     ██          ▀▀████▀   Live ISO  v0.1.0
+
+      AMD Ryzen 7 5800X 8-Core Processor · Radeon RX 6800/6800 XT / 6900… · 32 GiB · 3 discos
+
+              ╭ Antes de empezar ──────────────────────── ◆ Simulación · sin cambios ╮
+              │ ✓  Arranque UEFI                                                     │
+              │ ✓  Conectado a internet                                              │
+              │ ✓  2 discos disponibles  el USB de instalación no se puede elegir    │
+              ╰──────────────────────────────────────────────────────────────────────╯
+
+               ▶ Empezar
+
+
+
+
+
+
+
+
+
+ Enter Empezar   q Salir                                                 ◆ Simulación · sin cambios

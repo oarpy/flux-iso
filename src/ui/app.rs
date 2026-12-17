@@ -1,0 +1,236 @@
+//! The wizard state machine: which screen is up, what has been chosen, and how keys move between steps.
+
+use super::screens::{self, distro, locale, timezone};
+use super::theme::{DIM, RULE, Theme};
+use super::widgets::{HEADER_HEIGHT, header, key_bar, progress_bar, step_rail, too_small};
+use crate::i18n::{self, Lang, Strings};
+use crate::mode::Mode;
+use crate::plan::{Draft, Plan, SecretsInput, StepId};
+use crate::probe::Inventory;
+use ratatui::Frame;
+use ratatui::buffer::Buffer;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::layout::Rect;
+use std::path::PathBuf;
+
+pub const MIN_WIDTH: u16 = 80;
+pub const MIN_HEIGHT: u16 = 24;
+const RAIL_WIDTH: u16 = 34;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Screen {
+    Welcome,
+    /// "Quit?" over the screen that asked.
+    Leave(Box<Screen>),
+    Step(StepId),
+    /// Built in the disk task.
+    DiskSpace,
+    /// Built in the summary task.
+    ConfirmErase,
+}
+
+#[derive(Debug)]
+pub enum Outcome {
+    Continue,
+    Quit,
+    Install(Plan, SecretsInput),
+    Export(Plan),
+}
+
+pub struct App {
+    pub screen: Screen,
+    pub draft: Draft,
+    pub secrets: SecretsInput,
+    pub inv: Inventory,
+    pub mode: Mode,
+    pub lang: Lang,
+    pub return_to_summary: bool,
+    pub toast: Option<String>,
+    pub export_to: Option<PathBuf>,
+    pub theme: Theme,
+    pub distro: distro::State,
+    pub locale: locale::State,
+    pub timezone: timezone::State,
+}
+
+impl App {
+    /// A loaded plan starts at the summary; otherwise the welcome screen.
+    pub fn new(inv: Inventory, mode: Mode, lang: Lang, loaded: Option<Plan>, export_to: Option<PathBuf>) -> App {
+        let mut app = App {
+            screen: Screen::Welcome,
+            draft: Draft::default(),
+            secrets: SecretsInput::default(),
+            inv,
+            mode,
+            lang,
+            return_to_summary: false,
+            toast: None,
+            export_to,
+            theme: Theme::from_env(),
+            distro: distro::State::default(),
+            locale: locale::State::default(),
+            timezone: timezone::State::default(),
+        };
+        if let Some(plan) = loaded {
+            app.lang = i18n::lang_for(&plan.locale);
+            app.draft = Draft::from(plan);
+            app.screen = Screen::Step(StepId::Summary);
+        }
+        app
+    }
+
+    pub fn strings(&self) -> &'static Strings {
+        i18n::strings(self.lang)
+    }
+
+    /// The simulation badge, when this run cannot change the system.
+    pub fn sim_badge(&self) -> Option<&'static str> {
+        matches!(self.mode, Mode::Simulation(_)).then(|| self.strings().sim_badge)
+    }
+
+    /// Show `step`, filling its screen state from what is already chosen.
+    pub fn go(&mut self, step: StepId) {
+        match step {
+            StepId::Distro => distro::enter(self),
+            StepId::Locale => locale::enter(self),
+            StepId::Timezone => timezone::enter(self),
+            _ => {}
+        }
+        self.screen = Screen::Step(step);
+    }
+
+    /// Enter on a valid choice: the next step, or back to the summary when editing from it.
+    pub fn next(&mut self, from: StepId) {
+        let to = if self.return_to_summary { StepId::Summary } else { StepId::ALL[(from.index() + 1).min(8)] };
+        self.go(to);
+    }
+
+    /// Esc: the step before; Esc on the first step asks to quit.
+    pub fn back(&mut self, from: StepId) {
+        if from == StepId::Distro {
+            self.screen = Screen::Leave(Box::new(Screen::Step(from)));
+        } else {
+            self.go(StepId::ALL[from.index().saturating_sub(1)]);
+        }
+    }
+
+    /// Tab: the summary once every required step has a value, else a toast.
+    pub fn jump_to_summary(&mut self) {
+        if self.draft.missing().is_empty() {
+            self.go(StepId::Summary);
+        } else {
+            self.toast = Some(self.strings().toast_incomplete.to_string());
+        }
+    }
+
+    pub fn handle(&mut self, key: KeyEvent) -> Outcome {
+        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            return Outcome::Quit;
+        }
+        self.toast = None;
+        match self.screen.clone() {
+            Screen::Welcome => screens::welcome::handle(self, key),
+            Screen::Leave(_) => screens::leave::handle(self, key),
+            Screen::Step(step) => {
+                let handled = match step {
+                    StepId::Distro => distro::handle(self, key),
+                    StepId::Locale => locale::handle(self, key),
+                    StepId::Timezone => timezone::handle(self, key),
+                    _ => false,
+                };
+                if !handled {
+                    match key.code {
+                        KeyCode::Esc => self.back(step),
+                        KeyCode::Tab => self.jump_to_summary(),
+                        _ => {}
+                    }
+                }
+                Outcome::Continue
+            }
+            Screen::DiskSpace | Screen::ConfirmErase => Outcome::Continue,
+        }
+    }
+
+    pub fn draw(&mut self, f: &mut Frame) {
+        let area = f.area();
+        let theme = self.theme;
+        let s = self.strings();
+        if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
+            too_small(area, f.buffer_mut(), &theme, s);
+            return;
+        }
+        let buf = f.buffer_mut();
+        self.draw_screen(&self.screen, area, buf, &theme, s);
+    }
+
+    fn draw_screen(&self, screen: &Screen, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings) {
+        match screen {
+            Screen::Welcome => screens::welcome::draw(self, area, buf, theme, s),
+            Screen::Leave(inner) => {
+                self.draw_screen(inner, area, buf, theme, s);
+                screens::leave::draw(area, buf, theme, s);
+            }
+            Screen::Step(step) => self.draw_step(*step, area, buf, theme, s),
+            Screen::DiskSpace | Screen::ConfirmErase => {}
+        }
+    }
+
+    /// Per-step values shown in the rail beside the done steps.
+    fn rail_values(&self) -> [Option<String>; 9] {
+        let d = &self.draft;
+        let mut v: [Option<String>; 9] = Default::default();
+        v[0] = d.distro.map(|x| x.label().to_string());
+        v[1] = d
+            .locale
+            .as_ref()
+            .zip(d.keymap.as_ref())
+            .map(|(l, k)| format!("{} · {k}", l.split('.').next().unwrap_or(l)));
+        v[2] = d.timezone.clone();
+        v[3] = d.system_disk.as_ref().map(|id| {
+            self.inv.disks.iter().find(|x| &x.id == id).map(|x| x.model.clone()).unwrap_or_else(|| id.0.clone())
+        });
+        v[5] = d.username.clone();
+        v[6] = d.compositor.map(|c| c.label().to_string());
+        v
+    }
+
+    fn draw_step(&self, step: StepId, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings) {
+        let distro = self.draft.distro.map(|d| d.label()).unwrap_or("—");
+        let subtitle = format!("◆ {distro}  ·  {}", s.step_of(step.index() + 1, 9));
+        header(Rect::new(0, 0, area.width, HEADER_HEIGHT), buf, theme, s.app_title, &subtitle, self.sim_badge());
+        progress_bar(Rect::new(0, HEADER_HEIGHT, area.width, 1), buf, theme, step.index() as f32 / 9.0);
+        let body_y = HEADER_HEIGHT + 2;
+        let body_h = area.height - body_y - 2;
+        step_rail(Rect::new(0, body_y, RAIL_WIDTH, body_h), buf, theme, s, step, &self.rail_values());
+        for y in body_y..body_y + body_h {
+            buf[(RAIL_WIDTH, y)].set_char('│').set_style(theme.fg(RULE));
+        }
+        let content = Rect::new(RAIL_WIDTH + 2, body_y, area.width - RAIL_WIDTH - 4, body_h);
+        let keys: Vec<(&str, &str)> = match step {
+            StepId::Distro => {
+                vec![("↑↓", s.key_choose), ("Enter", s.key_next), ("Esc", s.key_back), ("Tab", s.key_summary)]
+            }
+            StepId::Locale => {
+                vec![("Tab", s.key_lang_kb), ("↑↓", s.key_choose), ("Enter", s.key_next), ("Esc", s.key_back)]
+            }
+            StepId::Timezone => {
+                vec![(s.key_type, s.key_search), ("↑↓", s.key_choose), ("Enter", s.key_next), ("Esc", s.key_back)]
+            }
+            _ => vec![("Enter", s.key_next), ("Esc", s.key_back)],
+        };
+        match step {
+            StepId::Distro => distro::draw(self, content, buf, theme, s),
+            StepId::Locale => locale::draw(self, content, buf, theme, s),
+            StepId::Timezone => timezone::draw(self, content, buf, theme, s),
+            _ => {
+                screens::text(buf, content, content.x, content.y, content.width as usize, s.todo_screen, theme.fg(DIM));
+            }
+        }
+        let bar = Rect::new(0, area.height - 1, area.width, 1);
+        let right = self.toast.as_deref().or(self.sim_badge());
+        for x in 1..area.width - 1 {
+            buf[(x, area.height - 2)].set_char('─').set_style(theme.fg(RULE));
+        }
+        key_bar(bar, buf, theme, &keys, right);
+    }
+}

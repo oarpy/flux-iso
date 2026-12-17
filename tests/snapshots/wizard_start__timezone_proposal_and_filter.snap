@@ -1,0 +1,34 @@
+---
+source: tests/wizard_start.rs
+expression: out
+---
+ █▀▀ █   █ █ ▀▄▀   Instalador Flux OS                                                        v0.1.0
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  paso 3 de 9                             ◆ Simulación · sin cambios
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ ━━━━━━━━━━━━━━━━━━━━━────────────────────────────────────────────────────────────────────────  22%
+
+ Pasos                        3/9 │ Zona horaria
+ ──────────────────────────────── │ Te proponemos una según el idioma. Escribí para buscar otra.
+ ●  Distribución CachyOS          │
+ ●  Idioma y teclado es_AR · la-… │  ⌕ ▏                                                   5 de 5
+ ▸  Zona horaria                  │ ▌ ●  America/Argentina/Buenos_Aires                 propuesta
+ ○  Disco                         │   ○  America/Argentina/Cordoba
+ ○  Almacenamiento                │   ○  America/Argentina/Mendoza
+ ○  Usuario                       │   ○  Europe/Madrid
+ ○  Compositor                    │   ○  UTC
+ ○  Apps y agentes                │
+ ○  Resumen                       │
+                                  │
+                                  │
+                                  │
+                                  │
+                                  │
+                                  │
+                                  │
+                                  │
+                                  │
+                                  │
+                                  │
+                                  │
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ Escribí Buscar   ↑↓ Elegir   Enter Siguiente   Esc Atrás                ◆ Simulación · sin cambios

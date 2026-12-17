@@ -24,4 +24,21 @@ impl Runner for FakeRunner {
     }
 }
 
+pub mod keys;
 pub mod render;
+
+/// The inventory of `tests/fixtures` (three disks, UEFI, online, x86-64-v3, es_AR / la-latin1).
+pub fn fixture_inventory() -> flux_iso::probe::Inventory {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let root = dir.join("root");
+    let lsblk = format!("lsblk {}", flux_iso::probe::disks::LSBLK_ARGS.join(" "));
+    let outputs = HashMap::from([
+        (lsblk, include_str!("../fixtures/lsblk-two-disks-usb.json").to_string()),
+        (
+            format!("{}/lib/ld-linux-x86-64.so.2 --help", root.display()),
+            include_str!("../fixtures/ldso-v3.txt").to_string(),
+        ),
+        ("lspci -mm".to_string(), include_str!("../fixtures/lspci-mm.txt").to_string()),
+    ]);
+    flux_iso::probe::collect(&root, &dir.join("flux"), &FakeRunner { outputs, online: true }).unwrap()
+}
