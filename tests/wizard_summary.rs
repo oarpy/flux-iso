@@ -20,8 +20,8 @@ const SIM: Mode = Mode::Simulation(SimReason::DryRunFlag);
 const NVME: &str = "Samsung SSD 980 PRO 2TB";
 const SATA: &str = "WDC WD40EFRX-68N32N0";
 
-const WALK: &str = "enter enter es_AR enter tab la-latin1 enter Buenos enter enter down enter \
-    down down left down correct space horse down correct space horse up up up up enter \
+const WALK: &str = "enter enter es_AR enter tab la-latin1 enter Buenos enter enter down space down enter \
+    down left down correct space horse down correct space horse enter \
     bs bs bs bs flux-pc tab adrao tab hunter22 tab hunter22 enter enter \
     / claude esc space / zen esc space / glab esc space enter";
 

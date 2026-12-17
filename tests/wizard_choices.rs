@@ -13,14 +13,14 @@ use ratatui::backend::TestBackend;
 use ratatui::style::Color;
 
 const SIM: Mode = Mode::Simulation(SimReason::DryRunFlag);
-const TO_STORAGE: &str = "enter enter es_AR enter tab la-latin1 enter enter enter enter";
+const TO_STORAGE: &str = "enter enter es_AR enter tab la-latin1 enter enter enter down down enter";
 
 fn at_user() -> App {
     let mut a = App::new(fixture_inventory(), SIM, Lang::Es, None, None);
     a.theme = Theme::new(Depth::True);
     press(&mut a, TO_STORAGE);
     assert_eq!(a.screen, Screen::Step(StepId::Storage));
-    press(&mut a, "enter");
+    press(&mut a, "down down enter");
     assert_eq!(a.screen, Screen::Step(StepId::User));
     a
 }

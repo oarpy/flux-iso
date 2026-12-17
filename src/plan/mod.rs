@@ -49,6 +49,10 @@ pub struct Plan {
     pub timezone: String,
     pub system_disk: DiskId,
     pub home_disk: Option<DiskId>,
+    /// Size of the root partition (inside LUKS when `encrypt`) in GiB. `Some(n)`: root is `n` GiB and the rest
+    /// of the system disk is left unallocated (free space). `None`: root takes the whole system disk after the
+    /// 1 GiB ESP. `/home` lives on root (btrfs `@home` subvolume, or a directory) unless `home_disk` is set, in
+    /// which case `/home` uses that whole disk.
     pub root_size_gib: Option<u64>,
     pub filesystem: Filesystem,
     pub encrypt: bool,

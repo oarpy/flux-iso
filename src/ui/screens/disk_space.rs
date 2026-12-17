@@ -3,8 +3,8 @@
 use super::disk::{contents_line, title};
 use super::{radio_row, size_label, text, toggle_row};
 use crate::i18n::Strings;
-use crate::plan::StepId;
 use crate::plan::validate::{MIN_ROOT_GIB, Problem};
+use crate::plan::{DiskId, StepId};
 use crate::probe::disks::{Availability, Disk};
 use crate::ui::app::App;
 use crate::ui::theme::{DANGER, DIM, MUTED, Theme, VIOLET};
@@ -21,6 +21,8 @@ pub struct State {
     pub custom: bool,
     /// GiB as typed.
     pub input: String,
+    /// The `/home` disk as it was when the screen was entered; Esc puts it back.
+    pub entry_home: Option<DiskId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,7 +75,7 @@ pub fn enter(app: &mut App) {
     }
     let custom = app.draft.root_size_gib.is_some();
     let input = app.draft.root_size_gib.map(|n| n.to_string()).unwrap_or_default();
-    app.disk_space = State { cursor: 0, custom, input };
+    app.disk_space = State { cursor: 0, custom, input, entry_home: app.draft.home_disk.clone() };
     app.disk_space.cursor = if candidates(app).is_empty() { 0 } else { home_index(app) };
 }
 
@@ -94,12 +96,12 @@ pub fn handle(app: &mut App, key: KeyEvent) -> bool {
     let stops = stops(app);
     let here = stops[app.disk_space.cursor.min(stops.len() - 1)];
     match key.code {
+        // Moving only moves the focus: choosing a /home disk (a disk to erase) is Space, Enter or Left/Right.
         KeyCode::Up | KeyCode::Down => {
-            if super::move_cursor(&mut app.disk_space.cursor, stops.len(), key)
-                && let Stop::Home(i) = stops[app.disk_space.cursor]
-            {
-                app.draft.home_disk = i.checked_sub(1).map(|n| candidates(app)[n].id.clone());
-            }
+            super::move_cursor(&mut app.disk_space.cursor, stops.len(), key);
+        }
+        KeyCode::Left | KeyCode::Right | KeyCode::Enter | KeyCode::Char(' ') if let Stop::Home(i) = here => {
+            app.draft.home_disk = i.checked_sub(1).map(|n| candidates(app)[n].id.clone());
         }
         KeyCode::Left | KeyCode::Right if !matches!(here, Stop::Home(_)) => {
             app.disk_space.custom = key.code == KeyCode::Right;
@@ -125,7 +127,10 @@ pub fn handle(app: &mut App, key: KeyEvent) -> bool {
             }
             app.next(StepId::Disk);
         }
-        KeyCode::Esc => app.go(StepId::Disk),
+        KeyCode::Esc => {
+            app.draft.home_disk = app.disk_space.entry_home.clone();
+            app.go(StepId::Disk);
+        }
         _ => {}
     }
     true
@@ -135,9 +140,33 @@ fn section(buf: &mut Buffer, area: Rect, y: u16, label: &str, theme: &Theme) {
     text(buf, area, area.x + 1, y, area.width as usize - 1, &label.to_uppercase(), theme.bold(VIOLET));
 }
 
+/// Heading rows that stay put while the rest scrolls.
+const FIXED: u16 = 3;
+
+/// The screen can be taller than the area (several candidate disks): draw it whole off-screen, then show the
+/// window that keeps the focused stop in view.
 pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings) {
+    let rows = FIXED + 4 * candidates(app).len() as u16 + 16;
+    let full = Rect::new(area.x, area.y, area.width, rows.max(area.height));
+    let mut scratch = Buffer::empty(full);
+    let (start, end) = body(app, full, &mut scratch, theme, s);
+    let mut offset = end.saturating_sub(area.height);
+    if start < FIXED + offset {
+        offset = start.saturating_sub(FIXED);
+    }
+    for dy in 0..area.height {
+        let sy = if dy < FIXED { dy } else { dy + offset };
+        for x in area.x..area.x + area.width {
+            buf[(x, area.y + dy)] = scratch[(x, area.y + sy)].clone();
+        }
+    }
+}
+
+/// Draws everything; returns the rows (relative to `area`) that the focused stop needs.
+fn body(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings) -> (u16, u16) {
+    let mut focus = (0, 0);
     let w = area.width as usize;
-    let Some(sys) = system_disk(app) else { return };
+    let Some(sys) = system_disk(app) else { return focus };
     let cands = candidates(app);
     let cursor = app.disk_space.cursor;
     let bold = Style::default().add_modifier(Modifier::BOLD);
@@ -152,10 +181,16 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings)
     if !cands.is_empty() {
         let chosen = home_index(app);
         let row = |y| Rect::new(area.x, y, area.width, 1);
+        if cursor == 0 {
+            focus = (y - area.y, y - area.y + 2);
+        }
         radio_row(buf, row(y), theme, &Strings::with_n(s.home_no, title(sys)), cursor == 0, chosen == 0);
         text(buf, area, area.x + 5, y + 1, w - 5, s.home_no_hint, theme.fg(DIM));
         y += 3;
         for (i, d) in cands.iter().enumerate() {
+            if cursor == i + 1 {
+                focus = (y - area.y, y - area.y + 3);
+            }
             let label = Strings::with_n(s.home_yes, title(d));
             radio_row(buf, row(y), theme, &label, cursor == i + 1, chosen == i + 1);
             text(buf, area, area.x + 5, y + 1, w - 5, s.home_yes_hint, theme.fg(DIM));
@@ -166,6 +201,7 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings)
     }
     section(buf, area, y, s.sizes_section, theme);
     y += 1;
+    let sizes_top = y - area.y;
     let size_row_has_focus = matches!(stops(app).get(cursor), Some(Stop::Size));
     toggle_row(
         buf,
@@ -177,7 +213,9 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings)
         size_row_has_focus,
     );
     y += 1;
-    let mut root_bytes = sys.size_bytes.saturating_sub(1 << 30);
+    let mut layout_ok = true;
+    let mut root = size_label(sys.size_bytes.saturating_sub(1 << 30));
+    let mut free = None;
     if app.disk_space.custom {
         let input_focus = matches!(stops(app).get(cursor), Some(Stop::SizeInput));
         let input = TextInput {
@@ -194,8 +232,12 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings)
         }
         y += 1;
         match root_size(app) {
-            Ok(n) => root_bytes = n << 30,
+            Ok(n) => {
+                root = format!("{n} GiB");
+                free = Some(sys.size_bytes.saturating_sub((n + 1) << 30));
+            }
             Err(problem) => {
+                layout_ok = false;
                 let msg = match problem {
                     Some(Problem::RootTooSmall) => Strings::with_n(s.root_too_small, MIN_ROOT_GIB),
                     Some(Problem::RootTooLarge) => {
@@ -209,10 +251,35 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings)
         }
         y += 1;
     }
-    let mut parts = vec![format!("/  {}", size_label(root_bytes))];
-    if let Some(home) = cands.get(home_index(app).wrapping_sub(1)) {
-        parts.push(format!("/home {}", size_label(home.size_bytes)));
+    // Where the rest of the disk goes: unallocated after a custom size, and /home on its own disk.
+    if layout_ok {
+        let mut parts = vec![format!("/ {root}")];
+        if let Some(free) = free.filter(|f| *f > 0) {
+            parts.push(format!("{} {}", s.space_free, size_label(free)));
+        }
+        if let Some(home) = cands.get(home_index(app).wrapping_sub(1)) {
+            parts.push(format!("/home {}", size_label(home.size_bytes)));
+        }
+        parts.push("EFI 1 GiB".to_string());
+        y += 1;
+        // Break between parts only, so "/home 3.6 TiB" never splits.
+        let mut lines: Vec<String> = Vec::new();
+        for part in parts {
+            match lines.last_mut() {
+                Some(line) if unicode_width::UnicodeWidthStr::width(line.as_str()) + 3 + part.len() <= w - 2 => {
+                    line.push_str(" · ");
+                    line.push_str(&part);
+                }
+                _ => lines.push(part),
+            }
+        }
+        for line in lines {
+            text(buf, area, area.x + 2, y, w - 2, &line, theme.fg(DIM));
+            y += 1;
+        }
     }
-    parts.push("EFI 1 GiB".to_string());
-    text(buf, area, area.x + 2, y + 1, w - 2, &parts.join("  ·  "), theme.fg(DIM));
+    if matches!(stops(app).get(cursor), Some(Stop::Size | Stop::SizeInput)) {
+        focus = (sizes_top, y - area.y);
+    }
+    focus
 }

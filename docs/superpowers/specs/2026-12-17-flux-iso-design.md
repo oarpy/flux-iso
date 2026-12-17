@@ -170,6 +170,9 @@ registra en vez de ejecutarse.
   si se cifra). Btrfs con subvolúmenes `@`, `@home`, `@log`, `@pkg`,
   `@snapshots` y `noatime,compress=zstd`. `/home` en otro disco: una partición
   que ocupa todo ese disco.
+- Tamaño de `/`: sin tamaño, `/` ocupa todo el disco del sistema después de la
+  ESP; con un tamaño (`root_size_gib`), `/` mide eso y el resto del disco queda
+  sin asignar (libre). `/home` vive dentro de `/` salvo que se elija otro disco.
 
 ### Motor de instalación
 

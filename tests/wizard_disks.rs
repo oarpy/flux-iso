@@ -145,9 +145,13 @@ fn choosing_the_nvme_offers_home_on_the_other_disk() {
     assert!(a.draft.home_disk.is_none());
     insta::assert_snapshot!(out);
     press(&mut a, "down");
+    assert!(a.draft.home_disk.is_none(), "moving never chooses");
+    press(&mut a, "space");
     assert_eq!(a.draft.home_disk, Some(disk_id(&a.inv, SATA)));
-    press(&mut a, "up");
+    press(&mut a, "up space");
     assert!(a.draft.home_disk.is_none());
+    press(&mut a, "down enter");
+    assert_eq!(a.screen, Screen::DiskSpace);
     press(&mut a, "down enter");
     assert_eq!(a.screen, Screen::Step(StepId::Storage));
     assert_eq!(a.draft.home_disk, Some(disk_id(&a.inv, SATA)));
@@ -208,7 +212,8 @@ fn esc_goes_back_one_screen_at_a_time() {
 #[test]
 fn choosing_the_home_disk_as_system_clears_home() {
     let mut a = at_disk(fixture_inventory(), SIM);
-    press(&mut a, "enter down enter");
+    press(&mut a, "enter down space down enter");
+    assert_eq!(a.screen, Screen::Step(StepId::Storage));
     assert_eq!(a.draft.home_disk, Some(disk_id(&a.inv, SATA)));
     press(&mut a, "esc");
     assert_eq!(a.screen, Screen::Step(StepId::Disk));
@@ -220,7 +225,7 @@ fn choosing_the_home_disk_as_system_clears_home() {
 
 fn at_storage() -> App {
     let mut a = at_disk(fixture_inventory(), SIM);
-    press(&mut a, "enter enter");
+    press(&mut a, "enter down down enter");
     assert_eq!(a.screen, Screen::Step(StepId::Storage));
     a
 }
@@ -237,7 +242,16 @@ fn storage_defaults_and_choices() {
     assert!(!a.draft.encrypt);
     assert_eq!(a.draft.bootloader, Bootloader::SystemdBoot);
     press(&mut a, "down");
+    assert_eq!(a.draft.filesystem, Filesystem::Btrfs, "moving never chooses");
+    press(&mut a, "up space");
     assert_eq!(a.draft.filesystem, Filesystem::Ext4);
+    press(&mut a, "left");
+    assert_eq!(a.draft.filesystem, Filesystem::Btrfs);
+    press(&mut a, "right");
+    assert_eq!(a.draft.filesystem, Filesystem::Ext4);
+    press(&mut a, "enter");
+    assert_eq!(a.draft.filesystem, Filesystem::Btrfs, "Enter on a choice changes it");
+    assert_eq!(a.screen, Screen::Step(StepId::Storage));
     press(&mut a, "down left");
     assert!(a.draft.encrypt);
     press(&mut a, "right");
@@ -251,7 +265,7 @@ fn storage_defaults_and_choices() {
 #[test]
 fn passphrase_is_masked_checked_and_blocks_enter() {
     let mut a = at_storage();
-    press(&mut a, "down down left down abc");
+    press(&mut a, "down left down abc");
     let out = render(&mut a);
     assert!(out.contains("Passphrase") && out.contains("Repetir"));
     assert!(out.contains("•••"));
@@ -277,14 +291,30 @@ fn passphrase_is_masked_checked_and_blocks_enter() {
 #[test]
 fn storage_without_encryption_never_blocks() {
     let mut a = at_storage();
+    press(&mut a, "down down enter");
+    assert_eq!(a.screen, Screen::Step(StepId::User));
+}
+
+#[test]
+fn walking_down_to_the_bootloader_keeps_btrfs() {
+    let mut a = at_storage();
+    assert_eq!(a.draft.filesystem, Filesystem::Btrfs);
+    press(&mut a, "down down");
     press(&mut a, "enter");
     assert_eq!(a.screen, Screen::Step(StepId::User));
+    assert_eq!(a.draft.filesystem, Filesystem::Btrfs);
+    assert!(!a.draft.encrypt);
+    // Turning encryption on and walking on keeps it too.
+    let mut b = at_storage();
+    press(&mut b, "down left down down");
+    assert_eq!(b.draft.filesystem, Filesystem::Btrfs);
+    assert!(b.draft.encrypt);
 }
 
 #[test]
 fn passphrase_notes_are_readable_at_80x24() {
     let mut a = at_storage();
-    press(&mut a, "down down left down abcde");
+    press(&mut a, "down left down abcde");
     let out = render_to_string(|f| a.draw(f), 80, 24);
     assert!(out.contains("✗ mínimo 8 caracteres"), "{out}");
     assert!(out.contains("BOOTLOADER"));
@@ -298,4 +328,85 @@ fn passphrase_notes_are_readable_at_80x24() {
     assert_eq!(a.toast.as_deref(), Some("Las passphrases no coinciden"));
     press(&mut a, "e");
     assert!(render_to_string(|f| a.draw(f), 80, 24).contains("✓ coinciden"));
+}
+
+#[test]
+fn walking_to_the_sizes_never_marks_a_home_disk() {
+    let mut a = at_disk(fixture_inventory(), SIM);
+    press(&mut a, "enter down down");
+    assert!(a.draft.home_disk.is_none());
+    press(&mut a, "enter");
+    assert_eq!(a.screen, Screen::Step(StepId::Storage));
+    assert!(a.draft.home_disk.is_none());
+}
+
+#[test]
+fn esc_restores_the_home_disk_as_it_was_on_entry() {
+    let mut a = at_disk(fixture_inventory(), SIM);
+    press(&mut a, "enter down space");
+    assert_eq!(a.draft.home_disk, Some(disk_id(&a.inv, SATA)));
+    press(&mut a, "esc");
+    assert_eq!(a.screen, Screen::Step(StepId::Disk));
+    assert!(a.draft.home_disk.is_none());
+    // A value chosen earlier comes back, not "none".
+    press(&mut a, "enter down space down enter");
+    assert_eq!(a.screen, Screen::Step(StepId::Storage));
+    assert_eq!(a.draft.home_disk, Some(disk_id(&a.inv, SATA)));
+    press(&mut a, "esc");
+    assert_eq!(a.screen, Screen::Step(StepId::Disk));
+    press(&mut a, "enter up space");
+    assert!(a.draft.home_disk.is_none());
+    press(&mut a, "esc");
+    assert_eq!(a.draft.home_disk, Some(disk_id(&a.inv, SATA)));
+}
+
+#[test]
+fn three_home_candidates_keep_the_focused_row_visible_at_80x24() {
+    let mut inv = fixture_inventory();
+    for m in ["Alpha One", "Beta Two", "Gamma Three"] {
+        inv.disks.push(extra_disk(m, 500, Availability::Available));
+    }
+    inv.disks.retain(|d| d.model != SATA);
+    let mut a = at_disk(inv, SIM);
+    press(&mut a, "enter");
+    assert_eq!(a.screen, Screen::DiskSpace);
+    let at = |a: &mut App| render_to_string(|f| a.draw(f), 80, 24);
+    assert!(at(&mut a).contains("No, todo en"));
+    press(&mut a, "down down down");
+    let out = at(&mut a);
+    assert!(out.contains("Gamma Three"), "{out}");
+    press(&mut a, "down");
+    let out = at(&mut a);
+    assert!(out.contains("Usar todo el espacio"), "{out}");
+    assert!(out.contains("EFI 1 GiB"), "{out}");
+    press(&mut a, "up up");
+    assert!(at(&mut a).contains("Beta Two"));
+}
+
+#[test]
+fn layout_line_says_what_happens_to_the_rest_of_the_disk() {
+    let mut a = at_disk(fixture_inventory(), SIM);
+    press(&mut a, "enter");
+    let out = render(&mut a);
+    assert!(out.contains("/ 1.8 TiB · EFI 1 GiB"), "{out}");
+    press(&mut a, "down down right 200");
+    let out = render(&mut a);
+    assert!(out.contains("/ 200 GiB · libre 1.6 TiB · EFI 1 GiB"), "{out}");
+    press(&mut a, "up space");
+    let out = render(&mut a);
+    assert!(out.contains("/home 3.6 TiB"), "{out}");
+    let narrow = render_to_string(|f| a.draw(f), 80, 24);
+    assert!(
+        narrow.contains("libre 1.6 TiB") && narrow.contains("/home 3.6 TiB") && narrow.contains("EFI 1 GiB"),
+        "{narrow}"
+    );
+}
+
+#[test]
+fn layout_line_in_english() {
+    let mut a = App::new(fixture_inventory(), SIM, Lang::En, None, None);
+    press(&mut a, "enter enter en_US enter tab us enter enter");
+    assert_eq!(a.screen, Screen::Step(StepId::Disk));
+    press(&mut a, "enter down down right 200");
+    assert!(render(&mut a).contains("/ 200 GiB · free 1.6 TiB · EFI 1 GiB"));
 }

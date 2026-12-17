@@ -19,8 +19,8 @@ pub struct State {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stop {
-    Btrfs,
-    Ext4,
+    /// The file system group (Btrfs / ext4): one stop, the choice is a separate action.
+    Fs,
     Encrypt,
     Passphrase,
     Repeat,
@@ -28,7 +28,7 @@ enum Stop {
 }
 
 fn stops(app: &App) -> Vec<Stop> {
-    let mut out = vec![Stop::Btrfs, Stop::Ext4, Stop::Encrypt];
+    let mut out = vec![Stop::Fs, Stop::Encrypt];
     if app.draft.encrypt {
         out.extend([Stop::Passphrase, Stop::Repeat]);
     }
@@ -43,7 +43,7 @@ pub fn typing(app: &App) -> bool {
 }
 
 pub fn enter(app: &mut App) {
-    app.storage.cursor = if app.draft.filesystem == Filesystem::Ext4 { 1 } else { 0 };
+    app.storage.cursor = 0;
 }
 
 fn problems(app: &App) -> Vec<Problem> {
@@ -55,23 +55,24 @@ pub fn handle(app: &mut App, key: KeyEvent) -> bool {
     app.storage.cursor = app.storage.cursor.min(stops.len() - 1);
     let here = stops[app.storage.cursor];
     match key.code {
+        // Moving only moves the focus; choosing is Left/Right, Space or Enter on a group.
         KeyCode::Up | KeyCode::Down => {
             super::move_cursor(&mut app.storage.cursor, stops.len(), key);
-            match stops[app.storage.cursor] {
-                Stop::Btrfs => app.draft.filesystem = Filesystem::Btrfs,
-                Stop::Ext4 => app.draft.filesystem = Filesystem::Ext4,
-                _ => {}
-            }
         }
         KeyCode::Left | KeyCode::Right => {
             let first = key.code == KeyCode::Left;
             match here {
+                Stop::Fs => app.draft.filesystem = if first { Filesystem::Btrfs } else { Filesystem::Ext4 },
                 Stop::Encrypt => app.draft.encrypt = first,
                 Stop::Boot => app.draft.bootloader = if first { Bootloader::SystemdBoot } else { Bootloader::Grub },
                 _ => {}
             }
         }
-        KeyCode::Char(' ') if here == Stop::Encrypt => app.draft.encrypt = !app.draft.encrypt,
+        KeyCode::Char(' ') | KeyCode::Enter if here == Stop::Fs => {
+            app.draft.filesystem =
+                if app.draft.filesystem == Filesystem::Btrfs { Filesystem::Ext4 } else { Filesystem::Btrfs };
+        }
+        KeyCode::Char(' ') | KeyCode::Enter if here == Stop::Encrypt => app.draft.encrypt = !app.draft.encrypt,
         KeyCode::Char(' ') if here == Stop::Boot => {
             app.draft.bootloader =
                 if app.draft.bootloader == Bootloader::Grub { Bootloader::SystemdBoot } else { Bootloader::Grub };
@@ -114,11 +115,10 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings)
 
     let mut y = area.y + 3;
     section(buf, area, y, s.fs_section, theme);
-    for (stop, fs, desc) in
-        [(Stop::Btrfs, Filesystem::Btrfs, s.fs_btrfs_desc), (Stop::Ext4, Filesystem::Ext4, s.fs_ext4_desc)]
-    {
+    for (fs, desc) in [(Filesystem::Btrfs, s.fs_btrfs_desc), (Filesystem::Ext4, s.fs_ext4_desc)] {
         y += 1;
-        radio_row(buf, Rect::new(area.x, y, area.width, 1), theme, fs.label(), focus == stop, d.filesystem == fs);
+        let here = focus == Stop::Fs && d.filesystem == fs;
+        radio_row(buf, Rect::new(area.x, y, area.width, 1), theme, fs.label(), here, d.filesystem == fs);
         text(buf, area, area.x + 14, y, w.saturating_sub(14), desc, theme.fg(DIM));
     }
 
