@@ -75,6 +75,7 @@ for a in "$@"; do
   case "$a" in unix:*) mon="${a#unix:}"; mon="${mon%%,*}" ;; esac
 done
 dir="$(dirname "$mon")"
+[ -n "${STUB_EXIT_NOW:-}" ] && exit "$STUB_EXIT_NOW"
 echo "$$" >"$dir/qemu.pid"
 cat "$STUB_SERIAL" >"$serial"
 : >"$dir/qemu.alive"
@@ -165,6 +166,37 @@ assert_eq "console case pass" 0 "$rc"
 rc=0; out="$(run all "$tmp/online.log" "$tmp/good.ppm" "$PRE screen=step-distro")" || rc=$?
 assert_eq "all with online log: offline/console fail" 1 "$rc"
 assert_contains "all reports PASS online" "PASS online" "$out"
+
+# --- preflight and early exit
+rc=0; out="$(run online "$tmp/online.log" "$tmp/good.ppm" "" FLUX_QEMU_BIN=no-such-qemu 2>&1)" || rc=$?
+[ "$rc" -ne 0 ] && PASS=$((PASS + 1)) || { FAIL=$((FAIL + 1)); echo "FAIL: missing qemu must fail"; }
+assert_contains "missing qemu named" "no-such-qemu" "$out"
+rc=0; out="$(run online "$tmp/online.log" "$tmp/good.ppm" "" FLUX_QEMU_OVMF_VARS="$tmp/nope.fd")" || rc=$?
+[ "$rc" -ne 0 ] && PASS=$((PASS + 1)) || { FAIL=$((FAIL + 1)); echo "FAIL: missing OVMF vars must fail"; }
+assert_contains "missing vars named" "$tmp/nope.fd" "$out"
+rc=0; out="$(run online "$tmp/online.log" "$tmp/good.ppm" "" FLUX_QEMU_OVMF_CODE="$tmp/nope2.fd")" || rc=$?
+[ "$rc" -ne 0 ] && PASS=$((PASS + 1)) || { FAIL=$((FAIL + 1)); echo "FAIL: missing OVMF code must fail"; }
+assert_contains "missing code named" "$tmp/nope2.fd" "$out"
+
+start=$SECONDS
+rc=0; out="$(run online "$tmp/online.log" "$tmp/good.ppm" "" STUB_EXIT_NOW=3 2>&1)" || rc=$?
+assert_eq "early exit fails" 1 "$rc"
+assert_contains "early exit reason" "qemu exited early (status 3)" "$out"
+[ $((SECONDS - start)) -lt 3 ] && PASS=$((PASS + 1)) || { FAIL=$((FAIL + 1)); echo "FAIL: early exit must not wait the timeout"; }
+
+# --- TERM mid-run leaves no QEMU behind
+rm -rf "$FLUX_QEMU_OUT"
+env PATH="$stubs:$PATH" STUB_SERIAL="$tmp/empty.log" STUB_PPM="$tmp/good.ppm" \
+  FLUX_QEMU_POLL=0.05 FLUX_QEMU_HOST_ONLINE=1 \
+  bash "$script" --case console --timeout 30 "$iso" >/dev/null 2>&1 &
+spid=$!
+for _ in $(seq 100); do [ -s "$FLUX_QEMU_OUT/console/qemu.pid" ] && break; sleep 0.05; done
+qpid="$(cat "$FLUX_QEMU_OUT/console/qemu.pid" 2>/dev/null || true)"
+kill -0 "$qpid" 2>/dev/null && PASS=$((PASS + 1)) || { FAIL=$((FAIL + 1)); echo "FAIL: stub qemu should be running"; }
+kill -TERM "$spid"
+wait "$spid" 2>/dev/null || true
+sleep 0.2
+if kill -0 "$qpid" 2>/dev/null; then FAIL=$((FAIL + 1)); echo "FAIL: qemu survived TERM"; kill -9 "$qpid"; else PASS=$((PASS + 1)); fi
 
 echo "qemu_args_test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

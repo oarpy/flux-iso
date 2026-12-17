@@ -8,6 +8,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OVMF_CODE="${FLUX_QEMU_OVMF_CODE:-/usr/share/edk2/x64/OVMF_CODE.4m.fd}"
 OVMF_VARS="${FLUX_QEMU_OVMF_VARS:-/usr/share/edk2/x64/OVMF_VARS.4m.fd}"
 OUT="${FLUX_QEMU_OUT:-$here/out/qemu}"
+QEMU_BIN="${FLUX_QEMU_BIN:-qemu-system-x86_64}"
 KVM_DEV="${FLUX_QEMU_KVM_DEV:-/dev/kvm}"
 POLL="${FLUX_QEMU_POLL:-1}"
 PREFIX="FLUX-ISO-TEST"
@@ -47,7 +48,7 @@ iso="$(readlink -f -- "$iso")"
 
 qemu_cmd() { # case dir -> prints argv, one word per line
   local c="$1" dir="$2"
-  local -a a=(qemu-system-x86_64 -machine q35 -m 4096 -smp 2)
+  local -a a=("$QEMU_BIN" -machine q35 -m 4096 -smp 2)
   if [ -w "$KVM_DEV" ]; then a+=(-accel kvm -cpu host); else a+=(-accel tcg -cpu max); fi
   a+=(
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE"
@@ -76,6 +77,9 @@ if [ "$print_only" -eq 1 ]; then
   exit 0
 fi
 
+command -v "$QEMU_BIN" >/dev/null || { echo "$QEMU_BIN not found on PATH" >&2; exit 1; }
+[ -f "$OVMF_CODE" ] || { echo "OVMF code file not found: $OVMF_CODE" >&2; exit 1; }
+[ -f "$OVMF_VARS" ] || { echo "OVMF vars file not found: $OVMF_VARS" >&2; exit 1; }
 command -v socat >/dev/null || { echo "socat is required" >&2; exit 1; }
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
 [ -w "$KVM_DEV" ] || echo "WARNING: $KVM_DEV is not writable, using TCG (slow); consider a larger --timeout" >&2
@@ -85,6 +89,33 @@ host_online() {
   [ -n "$(ip route show default 2>/dev/null || true)" ]
 }
 
+# Always stop QEMU on exit or on a signal: TERM, wait at most 5 s, then KILL.
+QPID=""
+stop_qemu() {
+  [ -n "$QPID" ] || return 0
+  local i=0 p="$QPID"
+  QPID=""
+  kill "$p" 2>/dev/null || true
+  while kill -0 "$p" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  if kill -0 "$p" 2>/dev/null; then kill -9 "$p" 2>/dev/null || true; fi
+  wait "$p" 2>/dev/null || true
+}
+trap stop_qemu EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+# qemu_alive: true while QEMU runs; otherwise sets failure and returns 1.
+qemu_alive() {
+  [ -n "$QPID" ] || return 0
+  kill -0 "$QPID" 2>/dev/null && return 0
+  local st=0
+  wait "$QPID" 2>/dev/null || st=$?
+  failure="qemu exited early (status $st)"
+  QPID=""
+  return 1
+}
+
 monitor() { printf '%s\n' "$1" | socat - "UNIX-CONNECT:$dir/mon.sock" >/dev/null 2>&1 || true; }
 
 # wait_marker <text>: poll serial.log for a whole marker line until the deadline.
@@ -92,6 +123,7 @@ wait_marker() {
   local want="$1" end=$((SECONDS + timeout_s))
   while :; do
     if tr -d '\r' <"$dir/serial.log" 2>/dev/null | grep -Fxq "$PREFIX $want"; then return 0; fi
+    qemu_alive || return 1
     if [ "$SECONDS" -ge "$end" ]; then
       failure="missing serial marker '$want' after ${timeout_s}s"
       return 1
@@ -140,6 +172,7 @@ screenshot_check() {
   rm -f "$shot"
   monitor "screendump $shot"
   while [ ! -s "$shot" ]; do
+    qemu_alive || return 1
     if [ "$SECONDS" -ge "$end" ]; then failure="screendump produced no file"; return 1; fi
     sleep "$POLL"
   done
@@ -164,11 +197,11 @@ run_case() {
     failure="the online case needs the host online (no default route)"
   fi
 
-  local pid=""
+  QPID=""
   if [ -z "$failure" ]; then
     mapfile -t words < <(qemu_cmd "$c" "$dir")
     "${words[@]}" >"$dir/qemu.out" 2>&1 &
-    pid=$!
+    QPID=$!
     {
       case "$c" in
         online)
@@ -186,16 +219,15 @@ run_case() {
     } || true
   fi
 
-  if [ -n "$pid" ]; then
+  if [ -n "$QPID" ]; then
     monitor quit
     local end=$((SECONDS + 15))
-    while kill -0 "$pid" 2>/dev/null && [ "$SECONDS" -lt "$end" ]; do sleep "$POLL"; done
-    if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null || true; fi
-    wait "$pid" 2>/dev/null || true
-    # The blank disk must never be written: no allocated blocks.
-    if [ -z "$failure" ] && [ "$(stat -c %b "$dir/disk.raw")" != 0 ]; then
-      failure="the blank disk was written to (disk.raw has allocated blocks)"
-    fi
+    while kill -0 "$QPID" 2>/dev/null && [ "$SECONDS" -lt "$end" ]; do sleep "$POLL"; done
+    stop_qemu
+  fi
+  # The blank disk must never be written: no allocated blocks.
+  if [ -z "$failure" ] && [ "$(stat -c %b "$dir/disk.raw")" != 0 ]; then
+    failure="the blank disk was written to (disk.raw has allocated blocks)"
   fi
 
   if [ -z "$failure" ]; then
