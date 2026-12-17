@@ -5,6 +5,7 @@ use crate::engine::exec::{Cmd, Exec, RealExec, SimExec};
 use crate::engine::log::Log;
 use crate::engine::{self, Ctx, Facts, Progress, Secrets, Step};
 use crate::i18n::{self, Lang, Strings};
+use crate::live::{EXIT_RELAUNCH, Live, Resume};
 use crate::mode::{self, Mode};
 use crate::plan::validate::{Problem, validate_plan, validate_secrets};
 use crate::plan::{Plan, SecretsInput, StepId};
@@ -65,10 +66,26 @@ pub fn build_app(opts: &Options, mode: Mode, runner: &dyn Runner) -> Result<App,
         ),
         None => None,
     };
+    let resume = match &opts.resume {
+        Some(path) => Some(
+            Resume::load(path).map_err(|e| Failure { message: format!("{}: {e}", path.display()), code: EXIT_PLAN })?,
+        ),
+        None => None,
+    };
     let inv = probe::collect(&opts.root, &opts.flux_dir, runner)
         .map_err(|e| Failure { message: format!("cannot read this machine: {e}"), code: EXIT_PROBE })?;
     let mut app = App::new(inv, mode, lang, loaded, opts.export_plan.clone());
     app.allow_real_install = opts.experimental_install;
+    if let Some(session) = opts.live {
+        app = app.with_live(Live::system(session));
+    }
+    if let Some(r) = resume {
+        app.resume(r);
+        // Used once: a crash later must not replay an old wizard.
+        if let Some(path) = &opts.resume {
+            let _ = std::fs::remove_file(path);
+        }
+    }
     Ok(app)
 }
 
@@ -231,11 +248,26 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App, opts: &Opt
         Environment { runner: &SystemRunner, log_dir: log_dir(app.mode, &|k| std::env::var(k).ok()), delay: SIM_DELAY };
     let mut rx: Option<Receiver<Progress>> = None;
     let mut started = Instant::now();
+    let mut ready = false;
+    let mut last_screen = String::new();
     loop {
         drain_progress(&mut rx, app);
-        app.tick(started.elapsed());
+        let changed = app.tick(started.elapsed());
         if let Err(e) = terminal.draw(|f| app.draw(f)) {
             return End::Io(e);
+        }
+        if let Some(live) = &app.live {
+            // Marker errors never stop the installer.
+            if !ready {
+                ready = live.mark_ready().is_ok();
+            }
+            let slug = app.screen.slug();
+            if slug != last_screen && live.mark_screen(&slug).is_ok() {
+                last_screen = slug;
+            }
+        }
+        if changed {
+            continue;
         }
         match event::poll(POLL) {
             Ok(false) => continue,
@@ -324,6 +356,7 @@ fn finish(outcome: Outcome, opts: &Options, app: &App) -> ExitCode {
         Outcome::Quit => ExitCode::from(quit_code(app)),
         Outcome::Continue | Outcome::Retry | Outcome::Install(..) => ExitCode::SUCCESS,
         Outcome::Reboot => reboot(app),
+        Outcome::Relaunch => ExitCode::from(EXIT_RELAUNCH),
         Outcome::Export(plan) => {
             let Some(path) = &opts.export_plan else { return ExitCode::SUCCESS };
             match plan.save(path) {

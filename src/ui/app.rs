@@ -7,6 +7,7 @@ use super::theme::{RULE, Theme};
 use super::widgets::{HEADER_HEIGHT, header, key_bar, progress_bar, step_rail, too_small};
 use crate::engine::Progress;
 use crate::i18n::{self, Lang, Strings};
+use crate::live::{Live, RESUME_FILE, Resume};
 use crate::mode::Mode;
 use crate::plan::{Draft, Plan, SecretsInput, StepId};
 use crate::probe::Inventory;
@@ -39,6 +40,35 @@ pub enum Screen {
     Done,
 }
 
+impl Screen {
+    /// A stable name for the marker file: `welcome`, `leave`, `step-<step>`, `disk-space`, ...
+    pub fn slug(&self) -> String {
+        match self {
+            Screen::Welcome => "welcome".into(),
+            Screen::Leave(_) => "leave".into(),
+            Screen::Step(step) => format!(
+                "step-{}",
+                match step {
+                    StepId::Distro => "distro",
+                    StepId::Locale => "locale",
+                    StepId::Timezone => "timezone",
+                    StepId::Disk => "disk",
+                    StepId::Storage => "storage",
+                    StepId::User => "user",
+                    StepId::Compositor => "compositor",
+                    StepId::Apps => "apps",
+                    StepId::Summary => "summary",
+                }
+            ),
+            Screen::DiskSpace => "disk-space".into(),
+            Screen::ConfirmErase => "confirm-erase".into(),
+            Screen::Installing => "installing".into(),
+            Screen::Failed => "failed".into(),
+            Screen::Done => "done".into(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum Outcome {
     Continue,
@@ -49,6 +79,8 @@ pub enum Outcome {
     Retry,
     /// Restart the machine.
     Reboot,
+    /// Exit 75: the launcher starts the installer again, from the resume file.
+    Relaunch,
 }
 
 pub struct App {
@@ -81,6 +113,10 @@ pub struct App {
     /// Every PARTUUID the engine erased in this session; handed to the next run so a Retry still removes the
     /// erased system's firmware entries.
     pub erased_partuuids: Vec<String>,
+    /// Set by `--live`: the side effects of the live ISO session.
+    pub live: Option<Live>,
+    /// An outcome a step handler asked for; the next `handle` on a step screen returns it.
+    pub pending: Option<Outcome>,
 }
 
 impl App {
@@ -112,6 +148,8 @@ impl App {
             allow_real_install: false,
             install_failed: false,
             erased_partuuids: Vec::new(),
+            live: None,
+            pending: None,
         };
         if let Some(plan) = loaded {
             app.lang = i18n::lang_for(&plan.locale);
@@ -122,6 +160,43 @@ impl App {
             }
         }
         app
+    }
+
+    pub fn with_live(mut self, live: Live) -> App {
+        self.live = Some(live);
+        self
+    }
+
+    /// Continue where a relaunch left off. Secrets are never in the file: when some were typed, say so.
+    pub fn resume(&mut self, r: Resume) {
+        self.draft = r.draft;
+        if let Some(locale) = &self.draft.locale {
+            self.lang = i18n::lang_for(locale);
+        }
+        self.return_to_summary = r.return_to_summary;
+        self.go(r.at);
+        // `go(Summary)` clears the flag; a resumed edit from the summary keeps it for every other step.
+        self.return_to_summary = r.return_to_summary && r.at != StepId::Summary;
+        if r.secrets_lost {
+            self.toast = Some(self.strings().toast_keyboard_retype.to_string());
+        }
+    }
+
+    /// Save the wizard to the resume file and ask the launcher to start again. Without a live session, or when
+    /// the file cannot be written, the wizard goes on with a toast.
+    pub fn relaunch(&mut self, at: StepId) -> Outcome {
+        let s = self.strings();
+        let Some(live) = &self.live else { return Outcome::Continue };
+        let x = &self.secrets;
+        let lost = [&x.password, &x.password_again, &x.passphrase, &x.passphrase_again].iter().any(|t| !t.is_empty());
+        let resume = Resume::new(self.draft.clone(), at, self.return_to_summary, lost);
+        match resume.save(&live.run_dir.join(RESUME_FILE)) {
+            Ok(()) => Outcome::Relaunch,
+            Err(e) => {
+                self.toast = Some(Strings::with_n(s.toast_relaunch_failed, e));
+                Outcome::Continue
+            }
+        }
     }
 
     pub fn strings(&self) -> &'static Strings {
@@ -205,10 +280,12 @@ impl App {
     }
 
     /// Time since the install began: the header clock and the animations.
-    pub fn tick(&mut self, elapsed: Duration) {
+    /// Returns whether the app changed the screen on its own and wants it drawn again before reading a key.
+    pub fn tick(&mut self, elapsed: Duration) -> bool {
         if self.screen == Screen::Installing {
             self.install.elapsed = elapsed;
         }
+        false
     }
 
     pub fn handle(&mut self, key: KeyEvent) -> Outcome {
@@ -244,7 +321,7 @@ impl App {
                         _ => {}
                     }
                 }
-                Outcome::Continue
+                self.pending.take().unwrap_or(Outcome::Continue)
             }
             Screen::DiskSpace => {
                 disk_space::handle(self, key);

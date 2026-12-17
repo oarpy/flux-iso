@@ -1,0 +1,83 @@
+mod common;
+
+use common::keys::press;
+use common::{RecordingRunner, fixture_inventory};
+use flux_iso::i18n::{self, Lang};
+use flux_iso::live::{Live, RESUME_FILE, Resume, Session};
+use flux_iso::mode::{Mode, SimReason};
+use flux_iso::plan::StepId;
+use flux_iso::ui::app::{App, Outcome, Screen};
+use std::path::Path;
+
+const SIM: Mode = Mode::Simulation(SimReason::DryRunFlag);
+
+fn live(dir: &Path) -> Live {
+    Live::new(Session::Console, dir.to_path_buf(), dir.join("run"), Box::new(RecordingRunner::default()))
+}
+
+fn app(dir: &Path) -> App {
+    App::new(fixture_inventory(), SIM, Lang::Es, None, None).with_live(live(dir))
+}
+
+/// Welcome, the distro and the locale chosen: the timezone step is up.
+fn at_timezone(a: &mut App) {
+    press(a, "enter enter es_AR enter tab la-latin1 enter");
+    assert_eq!(a.screen, Screen::Step(StepId::Timezone));
+}
+
+#[test]
+fn relaunch_saves_the_wizard_and_resume_restores_it() {
+    let t = tempfile::tempdir().unwrap();
+    let mut a = app(t.path());
+    at_timezone(&mut a);
+    assert!(matches!(a.relaunch(StepId::Timezone), Outcome::Relaunch));
+    let file = t.path().join("run").join(RESUME_FILE);
+    assert!(file.exists());
+
+    let mut b = App::new(fixture_inventory(), SIM, Lang::En, None, None);
+    b.resume(Resume::load(&file).unwrap());
+    assert_eq!(b.screen, Screen::Step(StepId::Timezone));
+    assert_eq!(b.draft, a.draft);
+    assert_eq!(b.toast, None);
+}
+
+#[test]
+fn typed_passwords_are_never_saved_and_the_user_is_told() {
+    let t = tempfile::tempdir().unwrap();
+    let mut a = app(t.path());
+    at_timezone(&mut a);
+    a.secrets.password = "hunter2".into();
+    assert!(matches!(a.relaunch(StepId::Timezone), Outcome::Relaunch));
+    let file = t.path().join("run").join(RESUME_FILE);
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("hunter2"));
+
+    let mut b = App::new(fixture_inventory(), SIM, Lang::Es, None, None);
+    b.resume(Resume::load(&file).unwrap());
+    assert_eq!(b.toast.as_deref(), Some(i18n::strings(Lang::Es).toast_keyboard_retype));
+}
+
+#[test]
+fn a_step_can_ask_for_a_relaunch_through_pending() {
+    let t = tempfile::tempdir().unwrap();
+    let mut a = app(t.path());
+    at_timezone(&mut a);
+    a.pending = Some(Outcome::Relaunch);
+    assert!(matches!(press(&mut a, "down"), Outcome::Relaunch));
+    assert!(a.pending.is_none());
+}
+
+#[test]
+fn without_a_live_session_relaunch_does_nothing() {
+    let mut a = App::new(fixture_inventory(), SIM, Lang::Es, None, None);
+    assert!(matches!(a.relaunch(StepId::Timezone), Outcome::Continue));
+}
+
+#[test]
+fn screens_have_slugs() {
+    assert_eq!(Screen::Welcome.slug(), "welcome");
+    assert_eq!(Screen::Step(StepId::Disk).slug(), "step-disk");
+    assert_eq!(Screen::Step(StepId::Summary).slug(), "step-summary");
+    assert_eq!(Screen::DiskSpace.slug(), "disk-space");
+    assert_eq!(Screen::Leave(Box::new(Screen::Welcome)).slug(), "leave");
+    assert_eq!(Screen::ConfirmErase.slug(), "confirm-erase");
+}

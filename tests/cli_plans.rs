@@ -37,3 +37,19 @@ fn an_unknown_language_exits_2() {
     let out = bin().args(["--lang", "xx"]).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
 }
+
+#[test]
+fn a_missing_resume_file_exits_2_and_names_the_path() {
+    let out = bin()
+        .args(["--resume", "missing.json", "--root", "tests/fixtures/root", "--flux-dir", "tests/fixtures/flux"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("missing.json"));
+}
+
+#[test]
+fn a_bad_live_session_exits_2() {
+    let out = bin().args(["--live", "bogus"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+}

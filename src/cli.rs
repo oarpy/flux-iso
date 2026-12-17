@@ -1,5 +1,6 @@
 //! The command line: hand-written, no parser crate.
 
+use crate::live::Session;
 use std::path::PathBuf;
 
 pub const USAGE: &str = "\
@@ -11,6 +12,8 @@ Options:
   --dry-run               Never change the system, even as root on the live ISO
   --plan FILE             Load an install plan (JSON) and start at the summary
   --export-plan FILE      Write the finished plan to FILE instead of installing
+  --live cage|console     Run as the live ISO session (marker files, live keymap, relaunch)
+  --resume FILE           Continue the wizard from a relaunch file (written by the installer itself)
   --lang LANG             Interface language: en or es
   --experimental-install  Allow the install engine to run
   --flux-dir DIR          Where the Flux payload lives (default /usr/share/flux-iso/flux)
@@ -29,6 +32,8 @@ pub struct Options {
     pub flux_dir: PathBuf,
     pub firstboot_dir: PathBuf,
     pub root: PathBuf,
+    pub live: Option<Session>,
+    pub resume: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -42,6 +47,8 @@ impl Default for Options {
             flux_dir: PathBuf::from("/usr/share/flux-iso/flux"),
             firstboot_dir: PathBuf::from("/usr/share/flux-iso/firstboot"),
             root: PathBuf::from("/"),
+            live: None,
+            resume: None,
         }
     }
 }
@@ -70,8 +77,17 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
             "--flux-dir" => options.flux_dir = value("--flux-dir")?.into(),
             "--firstboot-dir" => options.firstboot_dir = value("--firstboot-dir")?.into(),
             "--root" => options.root = value("--root")?.into(),
+            "--live" => {
+                let v = value("--live")?;
+                options.live =
+                    Some(Session::parse(&v).ok_or_else(|| format!("--live must be cage or console, not {v:?}"))?);
+            }
+            "--resume" => options.resume = Some(value("--resume")?.into()),
             _ => return Err(format!("unknown option {arg}")),
         }
+    }
+    if options.plan.is_some() && options.resume.is_some() {
+        return Err("--plan and --resume cannot be used together".to_string());
     }
     Ok(Command::Run(options))
 }
@@ -130,6 +146,16 @@ mod tests {
         assert_eq!(o.flux_dir, PathBuf::from("/usr/share/flux-iso/flux"));
         assert_eq!(o.root, PathBuf::from("/"));
         assert_eq!(o.firstboot_dir, PathBuf::from("/usr/share/flux-iso/firstboot"));
+    }
+
+    #[test]
+    fn live_and_resume() {
+        assert_eq!(options(&["--live", "cage"]).live, Some(Session::Cage));
+        assert_eq!(options(&["--live", "console"]).live, Some(Session::Console));
+        assert!(parse(args(&["--live", "x"])).unwrap_err().contains("--live"));
+        assert_eq!(options(&["--resume", "r.json"]).resume, Some(PathBuf::from("r.json")));
+        assert!(parse(args(&["--plan", "p", "--resume", "r"])).is_err());
+        assert_eq!((options(&[]).live, options(&[]).resume), (None, None));
     }
 
     #[test]

@@ -1,8 +1,10 @@
 #![allow(dead_code)]
 
 use flux_iso::probe::Runner;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io;
+use std::rc::Rc;
 
 /// Canned command output keyed by `"program arg1 arg2…"`.
 pub struct FakeRunner {
@@ -21,6 +23,42 @@ impl Runner for FakeRunner {
 
     fn online(&self) -> bool {
         self.online
+    }
+}
+
+/// Records every call as `"program arg1 arg2…"`; answers from canned outputs and failures.
+#[derive(Default)]
+pub struct RecordingRunner {
+    pub outputs: HashMap<String, Vec<String>>,
+    pub failures: HashMap<String, String>,
+    pub online: Rc<Cell<bool>>,
+    /// When a successful call's key starts with this, `online` becomes true.
+    pub online_after: Option<String>,
+    pub calls: Rc<RefCell<Vec<String>>>,
+}
+
+impl Runner for RecordingRunner {
+    fn output(&self, program: &str, args: &[&str]) -> io::Result<String> {
+        let key = std::iter::once(program).chain(args.iter().copied()).collect::<Vec<_>>().join(" ");
+        self.calls.borrow_mut().push(key.clone());
+        if let Some(stderr) = self.failures.get(&key) {
+            return Err(io::Error::other(stderr.clone()));
+        }
+        if let Some(prefix) = &self.online_after
+            && key.starts_with(prefix.as_str())
+        {
+            self.online.set(true);
+        }
+        // Outputs are served in order and the last repeats: the n-th call of a key gets the n-th output.
+        let seen = self.calls.borrow().iter().filter(|c| **c == key).count();
+        match self.outputs.get(&key) {
+            Some(list) if !list.is_empty() => Ok(list[(seen - 1).min(list.len() - 1)].clone()),
+            _ => Ok(String::new()),
+        }
+    }
+
+    fn online(&self) -> bool {
+        self.online.get()
     }
 }
 
