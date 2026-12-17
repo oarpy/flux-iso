@@ -6,6 +6,7 @@ use crate::i18n::Strings;
 use crate::plan::validate::{Problem, passphrase_problems, password_problems, validate_plan};
 use crate::plan::{DiskId, Distro, Plan, StepId};
 use crate::probe::disks::{Availability, Disk};
+use crate::probe::gpu::NvidiaStatus;
 use crate::probe::system::CpuLevel;
 use crate::ui::app::{App, Outcome, Screen};
 use crate::ui::theme::{CYAN, DANGER, DIM, MUTED, Rgb, Theme, WARN};
@@ -185,7 +186,29 @@ fn rows(app: &App, s: &Strings) -> Vec<Row> {
         d.optional_pkgs.iter().map(|n| app_label(app, n)).collect::<Vec<_>>().join(", ")
     };
     push(&mut out, StepId::Apps, labels[8], Some(apps), None);
+    let (gpu, tone) = gpu_value(app, s);
+    // The GPU belongs to no step: Enter on it leaves the screen where it is.
+    out.push(Row { step: StepId::Summary, label: s.sum_gpu, value: gpu, tone, notes: Vec::new() });
     out
+}
+
+/// What the GPU row says, with its tone: what will be installed for the graphics card.
+fn gpu_value(app: &App, s: &Strings) -> (String, Option<Rgb>) {
+    match &app.inv.nvidia {
+        NvidiaStatus::Supported(name) => {
+            let driver = match app.draft.distro {
+                Some(Distro::Arch) => s.gpu_driver_open,
+                _ => s.gpu_driver_chwd,
+            };
+            (format!("{name} · {driver}"), None)
+        }
+        NvidiaStatus::PreTuring(name) => (format!("{name} · {}", s.gpu_pre_turing), Some(WARN)),
+        NvidiaStatus::Unknown(_) => (s.gpu_unknown.to_string(), Some(WARN)),
+        NvidiaStatus::Absent => {
+            let name = app.inv.gpus.first().map(|g| super::welcome::short_gpu(g)).unwrap_or("-");
+            (format!("{name} · {}", s.gpu_no_extra), None)
+        }
+    }
 }
 
 /// Whether an empty-password style problem is just "not typed yet" rather than wrong.
@@ -267,6 +290,9 @@ pub fn handle(app: &mut App, key: KeyEvent) -> Outcome {
         },
         KeyCode::Enter => {
             let step = rows(app, app.strings())[app.summary.cursor].step;
+            if step == StepId::Summary {
+                return Outcome::Continue;
+            }
             app.return_to_summary = true;
             app.go(step);
         }

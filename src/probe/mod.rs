@@ -9,19 +9,23 @@ use std::time::Duration;
 
 pub mod catalogs;
 pub mod disks;
+pub mod gpu;
 pub mod system;
 
 use catalogs::AppCatalog;
 use disks::Disk;
-use system::CpuLevel;
+use gpu::NvidiaStatus;
+use system::{CpuLevel, CpuVendor};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inventory {
     pub disks: Vec<Disk>,
     pub cpu_model: String,
     pub cpu_level: CpuLevel,
+    pub cpu_vendor: CpuVendor,
     pub mem_bytes: u64,
     pub gpus: Vec<String>,
+    pub nvidia: NvidiaStatus,
     pub uefi: bool,
     pub online: bool,
     pub locales: Vec<String>,
@@ -48,13 +52,16 @@ pub fn collect(root: &Path, flux_dir: &Path, runner: &dyn Runner) -> Result<Inve
     let ldso_help = runner.output(&ldso.to_string_lossy(), &["--help"]).unwrap_or_default();
     let zone_tab = read(root, "usr/share/zoneinfo/zone1970.tab");
     let lspci = runner.output("lspci", &["-mm"]).unwrap_or_default();
+    let nvidia = gpu::nvidia_status(runner.output("lspci", &["-nn"]));
 
     Ok(Inventory {
         disks,
         cpu_model: system::cpu_model(&cpuinfo).unwrap_or_default(),
         cpu_level: system::cpu_level(&ldso_help, &cpuinfo),
+        cpu_vendor: system::cpu_vendor(&cpuinfo),
         mem_bytes: system::mem_total_bytes(&read(root, "proc/meminfo")).unwrap_or(0),
         gpus: system::gpu_names(&lspci),
+        nvidia,
         uefi: root.join("sys/firmware/efi").exists(),
         online: runner.online(),
         locales: catalogs::utf8_locales(&read(root, "usr/share/i18n/SUPPORTED")),

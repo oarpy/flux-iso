@@ -8,6 +8,7 @@ use flux_iso::mode::{Mode, SimReason};
 use flux_iso::plan::validate::validate_plan;
 use flux_iso::plan::{Bootloader, Compositor, DiskId, Distro, Filesystem, Plan, StepId};
 use flux_iso::probe::Inventory;
+use flux_iso::probe::gpu::NvidiaStatus;
 use flux_iso::ui::app::{App, Outcome, Screen};
 use flux_iso::ui::theme::{DANGER, Depth, Theme, WARN};
 use ratatui::Terminal;
@@ -360,4 +361,57 @@ fn small_terminal_keeps_the_summary() {
     let out = render_to_string(|f| a.draw(f), 80, 24);
     assert!(out.contains("Instalar"), "{out}");
     let _ = KeyEvent::new(KeyCode::Null, KeyModifiers::NONE);
+}
+
+fn with_nvidia(p: Plan, status: NvidiaStatus) -> App {
+    let mut inv = fixture_inventory();
+    inv.nvidia = status;
+    let mut a = App::new(inv, SIM, Lang::Es, Some(p), None);
+    a.theme = Theme::new(Depth::True);
+    a
+}
+
+#[test]
+fn gpu_row_follows_the_distro_and_the_probe() {
+    let supported = || NvidiaStatus::Supported("NVIDIA GeForce RTX 3050 Mobile".into());
+    let mut a = with_nvidia(plan(&fixture_inventory()), supported());
+    let out = render(&mut a);
+    assert!(out.contains("GPU"), "{out}");
+    assert!(out.contains("NVIDIA GeForce RTX 3050 Mobile · driver"), "{out}");
+    assert!(out.contains("nvidia-open (chwd)"), "{out}");
+    assert!(out.find("Apps").unwrap() < out.find("GPU").unwrap());
+
+    let mut arch = plan(&fixture_inventory());
+    arch.distro = Distro::Arch;
+    let out = render(&mut with_nvidia(arch, supported()));
+    assert!(
+        out.contains("NVIDIA GeForce RTX 3050 Mobile · driver")
+            && out.contains("nvidia-open")
+            && !out.contains("(chwd)"),
+        "{out}"
+    );
+
+    let mut a = with_nvidia(plan(&fixture_inventory()), NvidiaStatus::PreTuring("NVIDIA GeForce GTX 1080".into()));
+    let out = render(&mut a);
+    assert!(out.contains("NVIDIA GeForce GTX 1080 · sin driver de"), "{out}");
+    assert!(out.contains("(anterior a Turing)"), "{out}");
+    assert_eq!(color_of(&mut a, "NVIDIA GeForce GTX 1080"), Some(rgb(WARN)));
+
+    let mut a = with_nvidia(plan(&fixture_inventory()), NvidiaStatus::Absent);
+    let out = render(&mut a);
+    assert!(out.contains("Radeon RX 6800/6800 XT / 6900 XT · sin driver"), "{out}");
+
+    let mut a = with_nvidia(plan(&fixture_inventory()), NvidiaStatus::Unknown("x".into()));
+    let out = render(&mut a);
+    assert!(out.contains("no se pudo revisar (lspci)"), "{out}");
+    assert_eq!(color_of(&mut a, "no se pudo revisar"), Some(rgb(WARN)));
+}
+
+#[test]
+fn enter_on_the_gpu_row_stays_on_the_summary() {
+    let mut a = with_nvidia(plan(&fixture_inventory()), NvidiaStatus::Absent);
+    press(&mut a, "down down down down down down down down down down down down");
+    press(&mut a, "enter");
+    assert_eq!(a.screen, Screen::Step(StepId::Summary));
+    assert!(!a.return_to_summary);
 }

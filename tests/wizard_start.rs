@@ -170,3 +170,31 @@ fn loaded_plan_starts_at_summary_except_real_without_uefi() {
     let uefi = App::new(fixture_inventory(), Mode::Real, Lang::Es, Some(plan), None);
     assert_eq!(uefi.screen, Screen::Step(StepId::Summary));
 }
+
+fn welcome_with(status: flux_iso::probe::gpu::NvidiaStatus) -> String {
+    let mut inv = fixture_inventory();
+    inv.nvidia = status;
+    let mut a = App::new(inv, SIM, Lang::Es, None, None);
+    render(&mut a, 80, 24)
+}
+
+#[test]
+fn welcome_warns_about_pre_turing_and_unknown_gpus_at_80x24() {
+    use flux_iso::probe::gpu::NvidiaStatus::*;
+    let out = welcome_with(PreTuring("NVIDIA GeForce GTX 1080".into()));
+    assert!(out.contains("NVIDIA GeForce GTX 1080: anterior a Turing"), "{out}");
+    assert!(out.contains("▶ Empezar") || out.contains("▶ "), "{out}");
+    let lines: Vec<&str> = out.lines().collect();
+    let warn = lines.iter().position(|l| l.contains("anterior a Turing")).unwrap();
+    assert!(lines[warn + 1..].iter().any(|l| l.contains('▶')), "start line lost:\n{out}");
+    insta::assert_snapshot!(out);
+
+    let out = welcome_with(Unknown("lspci: not found".into()));
+    assert!(out.contains("No se pudo revisar"), "{out}");
+    assert!(out.contains('▶'), "{out}");
+
+    for ok in [Supported("NVIDIA GeForce RTX 3070".into()), Absent] {
+        let out = welcome_with(ok);
+        assert!(!out.contains("anterior a Turing") && !out.contains("No se pudo revisar"), "{out}");
+    }
+}

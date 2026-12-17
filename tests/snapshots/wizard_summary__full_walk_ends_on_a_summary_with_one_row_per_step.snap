@@ -19,10 +19,10 @@ expression: out
  ●  Apps y agentes 3 elegidas     │   Usuario        adrao @ flux-pc
  ▸  Resumen                       │   Compositor     Hyprland
                                   │   Apps           Claude Code, Zen Browser, GitLab CLI (glab)
+                                  │   GPU            NVIDIA GeForce RTX 3050 Mobile · driver
+                                  │                  nvidia-open (chwd)
                                   │
                                   │  ▶ Instalar    Guardar plan    Salir
-                                  │
-                                  │
                                   │
                                   │
                                   │

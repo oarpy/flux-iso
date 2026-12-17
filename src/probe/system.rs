@@ -23,6 +23,24 @@ pub fn cpu_level(ldso_help: &str, cpuinfo: &str) -> CpuLevel {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CpuVendor {
+    Intel,
+    Amd,
+    Other,
+}
+
+/// The `vendor_id` of the first processor in `/proc/cpuinfo`.
+pub fn cpu_vendor(cpuinfo: &str) -> CpuVendor {
+    let id =
+        cpuinfo.lines().find(|l| l.starts_with("vendor_id")).and_then(|l| l.split_once(':')).map(|(_, v)| v.trim());
+    match id {
+        Some("GenuineIntel") => CpuVendor::Intel,
+        Some("AuthenticAMD") => CpuVendor::Amd,
+        _ => CpuVendor::Other,
+    }
+}
+
 pub fn cpu_model(cpuinfo: &str) -> Option<String> {
     let line = cpuinfo.lines().find(|l| l.starts_with("model name"))?;
     let name = line.split_once(':')?.1.trim();
@@ -96,6 +114,13 @@ mod tests {
     fn neither_is_baseline() {
         assert_eq!(cpu_level("x86-64-v2 (supported, searched)\n", PLAIN), CpuLevel::X86_64);
         assert_eq!(cpu_level("", ""), CpuLevel::X86_64);
+    }
+
+    #[test]
+    fn vendor_from_cpuinfo() {
+        assert_eq!(cpu_vendor("processor\t: 0\nvendor_id\t: GenuineIntel\n"), CpuVendor::Intel);
+        assert_eq!(cpu_vendor("vendor_id\t: AuthenticAMD\n"), CpuVendor::Amd);
+        assert_eq!(cpu_vendor(""), CpuVendor::Other);
     }
 
     #[test]

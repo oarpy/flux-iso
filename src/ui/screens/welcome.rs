@@ -4,6 +4,7 @@ use super::text;
 use crate::i18n::Strings;
 use crate::probe::Inventory;
 use crate::probe::disks::Availability;
+use crate::probe::gpu::NvidiaStatus;
 use crate::ui::app::{App, Outcome, Screen};
 use crate::ui::logo::{self, LogoSize, MARK};
 use crate::ui::theme::{CYAN, DANGER, DIM, MUTED, RULE, SUCCESS, Theme, WARN};
@@ -33,7 +34,7 @@ fn available_disks(inv: &Inventory) -> usize {
 }
 
 /// The marketing name in the last `[...]` of an lspci name, or the whole name.
-fn short_gpu(name: &str) -> &str {
+pub fn short_gpu(name: &str) -> &str {
     name.rfind('[').and_then(|i| name[i + 1..].strip_suffix(']').map(str::trim)).unwrap_or(name)
 }
 
@@ -99,7 +100,16 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings)
             text(buf, inner, inner.x + 4 + used + 2, y, inner.width as usize - 8 - used as usize, note, theme.fg(DIM));
         }
     }
-    let my = boxr.y + boxr.height + 1;
+    let warning = match &inv.nvidia {
+        NvidiaStatus::PreTuring(name) => Some(Strings::with_n(s.warn_pre_turing, name)),
+        NvidiaStatus::Unknown(_) => Some(s.warn_gpu_unknown.to_string()),
+        _ => None,
+    };
+    let mut my = boxr.y + boxr.height + 1;
+    if let Some(w) = warning {
+        text(buf, area, bx, boxr.y + boxr.height, bw as usize, &w, theme.fg(WARN));
+        my += 1;
+    }
     if blocked(app) {
         text(buf, area, bx + 1, my, bw as usize, s.bios_unsupported, theme.bold(DANGER));
     } else {

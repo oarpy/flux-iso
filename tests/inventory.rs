@@ -1,7 +1,11 @@
 mod common;
 
 use common::FakeRunner;
-use flux_iso::probe::{self, system::CpuLevel};
+use flux_iso::probe::gpu::NvidiaStatus;
+use flux_iso::probe::{
+    self,
+    system::{CpuLevel, CpuVendor},
+};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -17,6 +21,7 @@ fn collects_inventory_from_fixtures() {
             include_str!("fixtures/ldso-v3.txt").to_string(),
         ),
         ("lspci -mm".to_string(), include_str!("fixtures/lspci-mm.txt").to_string()),
+        ("lspci -nn".to_string(), include_str!("fixtures/lspci-nn-hybrid.txt").to_string()),
     ]);
     let runner = FakeRunner { outputs, online: true };
     let inv = probe::collect(&root, &dir.join("flux"), &runner).unwrap();
@@ -26,6 +31,8 @@ fn collects_inventory_from_fixtures() {
     assert!(inv.mem_bytes > 0);
     assert!(inv.online);
     assert_eq!(inv.gpus.len(), 2);
+    assert_eq!(inv.nvidia, NvidiaStatus::Supported("NVIDIA GeForce RTX 3050 Mobile".into()));
+    assert_eq!(inv.cpu_vendor, CpuVendor::Amd);
     assert_eq!(inv.keymaps, ["es", "la-latin1", "us"]);
     assert_eq!(inv.apps.categories.len(), 6);
 }
@@ -74,4 +81,6 @@ fn missing_ldso_and_lspci_degrade() {
     let inv = probe::collect(&dir.join("root"), &dir.join("flux"), &runner).unwrap();
     assert_eq!(inv.cpu_level, CpuLevel::X86_64);
     assert!(inv.gpus.is_empty());
+    // lspci failing is "could not check", not "no NVIDIA card".
+    assert!(matches!(inv.nvidia, NvidiaStatus::Unknown(_)));
 }

@@ -39,6 +39,7 @@ pub fn fixture_inventory() -> flux_iso::probe::Inventory {
             include_str!("../fixtures/ldso-v3.txt").to_string(),
         ),
         ("lspci -mm".to_string(), include_str!("../fixtures/lspci-mm.txt").to_string()),
+        ("lspci -nn".to_string(), include_str!("../fixtures/lspci-nn-hybrid.txt").to_string()),
     ]);
     flux_iso::probe::collect(&root, &dir.join("flux"), &FakeRunner { outputs, online: true }).unwrap()
 }
