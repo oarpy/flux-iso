@@ -18,8 +18,6 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// Lines of engine output kept for the screen (the log file has everything).
 const TAIL_LINES: usize = 500;
-/// Sum of `Step::weight` the progress bar is divided by.
-const TOTAL_WEIGHT: f32 = 19.0;
 /// Width of the steps rail: wide enough for the longest step name beside its time at 80 columns.
 const RAIL_WIDTH: u16 = 42;
 /// Columns of a step name next to a four- or five-digit time.
@@ -86,7 +84,8 @@ impl State {
 pub fn ratio(state: &State) -> f32 {
     let done: u32 =
         Step::ALL.iter().filter(|s| matches!(state.steps[s.index()], StepState::Done(_))).map(|s| s.weight()).sum();
-    (done as f32 / TOTAL_WEIGHT).min(1.0)
+    let total: u32 = Step::ALL.iter().map(|s| s.weight()).sum();
+    done as f32 / total as f32
 }
 
 /// `0:02`, `12:30`, `1:02:03`.

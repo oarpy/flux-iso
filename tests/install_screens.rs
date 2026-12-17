@@ -322,8 +322,9 @@ fn times_and_the_bar() {
     for step in &Step::ALL[..6] {
         a.on_progress(Progress::Finished(*step, secs(1)));
     }
-    assert_eq!(install::ratio(&a.install), 7.0 / 19.0);
+    assert_eq!(install::ratio(&a.install), 7.0 / 20.0);
     for step in Step::ALL {
+        assert!(install::ratio(&a.install) < 1.0, "{step:?}");
         a.on_progress(Progress::Finished(step, secs(1)));
     }
     assert_eq!(install::ratio(&a.install), 1.0);
