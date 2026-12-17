@@ -313,6 +313,32 @@ mod tests {
     }
 
     #[test]
+    fn home_disk_in_use_or_excluded_or_missing() {
+        let mut p = plan();
+        p.home_disk = Some(DiskId("usb".into()));
+        assert_eq!(check(&p), vec![Problem::DiskInUse(DiskId("usb".into()), InUse::InstallMedium)]);
+        assert_eq!(validate_plan(&p, &inv(), &sim()), vec![]);
+        p.home_disk = Some(DiskId("ro".into()));
+        assert_eq!(check(&p), vec![Problem::DiskExcluded(DiskId("ro".into()), Excluded::ReadOnly)]);
+        assert_eq!(
+            validate_plan(&p, &inv(), &sim()),
+            vec![Problem::DiskExcluded(DiskId("ro".into()), Excluded::ReadOnly)]
+        );
+        p.home_disk = Some(DiskId("gone".into()));
+        assert_eq!(check(&p), vec![Problem::DiskNotFound(DiskId("gone".into()))]);
+    }
+
+    #[test]
+    fn non_ascii_names_are_rejected() {
+        assert!(!valid_hostname("fluxé"));
+        assert!(!valid_username("adrão"));
+        let mut p = plan();
+        p.hostname = "fluxé".into();
+        p.username = "adrão".into();
+        assert_eq!(check(&p), vec![Problem::BadHostname, Problem::BadUsername]);
+    }
+
+    #[test]
     fn root_size_bounds() {
         let mut p = plan();
         p.root_size_gib = Some(19);
