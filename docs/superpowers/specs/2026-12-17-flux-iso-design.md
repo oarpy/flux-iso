@@ -178,7 +178,7 @@ registra en vez de ejecutarse.
 
 Mismos pasos que OMI, en orden; se detiene en el primero que falla:
 
-1. preflight (root, ISO, UEFI, red, comandos; NTP)
+1. preflight (root, ISO, UEFI, red, comandos; lee los archivos que se copian de la ISO y compara la imagen live del USB con su `airootfs.sha512`, para que un USB dañado falle antes de tocar los discos; NTP)
 2. partition (`wipefs`, `sgdisk`)
 3. encrypt (`cryptsetup luksFormat`/`open`; passphrase por stdin)
 4. format
