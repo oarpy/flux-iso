@@ -682,7 +682,14 @@ impl Exec for Scripted {
         }
     }
     fn output(&mut self, cmd: &Cmd, log: &Log) -> Result<String, ExecError> {
-        self.sim.output(cmd, log)
+        let out = self.sim.output(cmd, log)?;
+        match self.fail.get_mut(&cmd.display()) {
+            Some(n) if *n > 0 => {
+                *n = n.saturating_sub(if *n == usize::MAX { 0 } else { 1 });
+                Err(ExecError::Failed { cmd: cmd.display(), code: Some(1) })
+            }
+            _ => Ok(out),
+        }
     }
     fn write_file(&mut self, p: &Path, m: u32, b: &FileBody, log: &Log) -> Result<(), ExecError> {
         self.sim.write_file(p, m, b, log)
@@ -945,6 +952,97 @@ fn i4_clean_live_system_passes_preflight() {
     // Fails later (the fake system has no partition types to list), but never at preflight.
     let (res, _) = preflight_in_real_mode(|_| {});
     assert!(!res.as_ref().is_err_and(|e| e.starts_with("Preflight")), "{res:?}");
+}
+
+const IMAGE: &str = "/run/archiso/bootmnt/arch/x86_64/airootfs.sfs";
+const PAYLOAD_READ: &str = "find /flux /firstboot -type f -exec sha256sum -- '{}' +";
+
+fn sha(c: char) -> String {
+    c.to_string().repeat(128)
+}
+
+/// The fake live system of `real_root` with archiso's checksum of the live image under `base`.
+fn with_checksum(r: &Path, base: &str, hash: &str) {
+    let dir = r.join("run/archiso/bootmnt").join(base).join("x86_64");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("airootfs.sha512"), format!("{hash}  airootfs.sfs\n")).unwrap();
+}
+
+/// Preflight in real mode on `real_root`, edited, with `exec` set up by `script`.
+fn medium_run(edit: impl FnOnce(&Path), script: impl FnOnce(Scripted) -> Scripted) -> (Result<(), String>, String) {
+    let dir = real_root();
+    edit(dir.path());
+    let p = plan();
+    let (c, s) = (real_ctx(&p, dir.path()), secrets(&p));
+    let mut exec = script(Scripted::new(dir.path(), true));
+    let res =
+        run(&c, &s, &mut exec, &Log::memory(), None).map(|_| ()).map_err(|f| format!("{:?}: {}", f.step, f.error));
+    (res, exec.transcript())
+}
+
+#[test]
+fn medium_whose_image_matches_its_checksum_passes() {
+    let read = format!("sha512sum -- {IMAGE}");
+    let out = format!("{}  {IMAGE}\n", sha('A'));
+    let (res, t) = medium_run(|r| with_checksum(r, "arch", &sha('a')), |e| e.outputs(&[(read.as_str(), out.as_str())]));
+    assert!(!res.as_ref().is_err_and(|e| e.starts_with("Preflight")), "{res:?}");
+    in_order(&t, &[format!("? {PAYLOAD_READ}"), format!("? {read}"), "wipefs".into()]);
+}
+
+#[test]
+fn medium_whose_image_differs_from_its_checksum_stops_before_the_disks() {
+    let read = format!("sha512sum -- {IMAGE}");
+    let out = format!("{}  {IMAGE}\n", sha('b'));
+    let (res, t) = medium_run(|r| with_checksum(r, "arch", &sha('a')), |e| e.outputs(&[(read.as_str(), out.as_str())]));
+    let err = res.unwrap_err();
+    assert!(err.starts_with("Preflight: the installation medium is damaged"), "{err}");
+    assert!(
+        err.contains("does not match its checksum") && err.contains("write the ISO to the USB stick again"),
+        "{err}"
+    );
+    assert!(!t.contains("wipefs") && !t.contains("umount"), "{t}");
+}
+
+#[test]
+fn medium_that_cannot_be_read_stops_before_the_disks() {
+    let read = format!("sha512sum -- {IMAGE}");
+    let (res, t) = medium_run(|r| with_checksum(r, "arch", &sha('a')), |e| e.failing(&read, 1));
+    let err = res.unwrap_err();
+    assert!(err.contains("the installation medium is damaged: cannot read") && err.contains(IMAGE), "{err}");
+    assert!(!t.contains("wipefs"), "{t}");
+}
+
+#[test]
+fn medium_is_found_under_the_command_line_basedir() {
+    let image = "/run/archiso/bootmnt/flux/x86_64/airootfs.sfs";
+    let edit = |r: &Path| {
+        with_checksum(r, "flux", &sha('c'));
+        std::fs::write(r.join("proc/cmdline"), "initrd=x archisobasedir=flux archisosearchuuid=1\n").unwrap();
+    };
+    let (res, t) = medium_run(edit, |e| e);
+    assert!(res.unwrap_err().contains(&format!("{image} does not match")), "{t}");
+    assert!(t.contains(&format!("? sha512sum -- {image}")), "{t}");
+}
+
+#[test]
+fn unreadable_installer_files_stop_preflight_before_the_slow_check() {
+    let (res, t) = medium_run(|r| with_checksum(r, "arch", &sha('a')), |e| e.failing(PAYLOAD_READ, 1));
+    let err = res.unwrap_err();
+    assert!(err.starts_with("Preflight: cannot read the installer's files from the live system"), "{err}");
+    assert!(!t.contains("sha512sum") && !t.contains("wipefs"), "{t}");
+}
+
+#[test]
+fn simulation_continues_past_a_damaged_medium() {
+    let p = plan();
+    let dir = real_root();
+    with_checksum(dir.path(), "arch", &sha('a'));
+    let c = real_ctx(&p, dir.path());
+    let mut exec = Scripted::new(dir.path(), false);
+    let log = Log::memory();
+    let res = run(&c, &secrets(&p), &mut exec, &log, None);
+    assert!(!res.is_err_and(|f| f.step == Step::Preflight));
+    assert!(log.text().contains("Simulation: continuing despite the problem above."), "{}", log.text());
 }
 
 #[test]

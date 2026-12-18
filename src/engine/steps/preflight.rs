@@ -1,4 +1,4 @@
-//! Checks before anything is changed.
+//! Checks before anything is changed, the installation medium included.
 
 use crate::engine::job::{Job, StepError, StepResult};
 use crate::engine::{Ctx, LUKS_HOME, LUKS_ROOT, TARGET, exec::ExecMode};
@@ -87,6 +87,78 @@ pub fn target_problems(mounts: Option<&str>, mapper_exists: &dyn Fn(&str) -> boo
     out
 }
 
+/// Where archiso mounts the medium it booted from (unmounted when booted with `copytoram`).
+pub const BOOTMNT: &str = "/run/archiso/bootmnt";
+
+/// What to do about a damaged medium.
+const REWRITE: &str = "write the ISO to the USB stick again (check the download first), or use another stick or port";
+
+/// `archisobasedir=` of the kernel command line; archiso's default `arch` when absent or not a plain name.
+pub fn archiso_basedir(cmdline: Option<&str>) -> String {
+    cmdline
+        .and_then(|c| c.split_whitespace().rev().find_map(|w| w.strip_prefix("archisobasedir=")))
+        .filter(|d| !d.is_empty() && *d != "." && *d != ".." && !d.contains('/'))
+        .unwrap_or("arch")
+        .to_string()
+}
+
+/// The checksum file archiso writes next to the live image: `<sha512>  <image file name>`. Returns the hash
+/// (lowercase) and the file name; `None` when it is not one such line.
+pub fn parse_checksum(text: &str) -> Option<(String, String)> {
+    let mut words = text.lines().next()?.split_whitespace();
+    let hash = words.next()?;
+    let name = words.next()?.trim_start_matches('*');
+    let plain = |n: &str| !n.is_empty() && n != "." && n != ".." && !n.contains('/');
+    (words.next().is_none() && hash.len() == 128 && hash.chars().all(|c| c.is_ascii_hexdigit()) && plain(name))
+        .then(|| (hash.to_ascii_lowercase(), name.to_string()))
+}
+
+/// Reads every file the installer copies from the live system (the Flux payload and the first-boot files): a
+/// damaged USB stick fails here, before the disks are touched, and not halfway through the install.
+fn payload_problems(job: &mut Job) -> Vec<String> {
+    let flux = job.ctx.flux_dir.to_string_lossy().into_owned();
+    let firstboot = job.ctx.firstboot_dir.to_string_lossy().into_owned();
+    match job.output("find", &[&flux, &firstboot, "-type", "f", "-exec", "sha256sum", "--", "{}", "+"]) {
+        Ok(_) => vec![],
+        Err(e) => vec![format!("cannot read the installer's files from the live system ({}); {REWRITE}", e.0)],
+    }
+}
+
+/// Compares the whole live image on the boot medium with the checksum archiso wrote next to it.
+fn check_medium(job: &mut Job) -> StepResult {
+    let base = archiso_basedir(job.read("/proc/cmdline").as_deref());
+    let dir = format!("{BOOTMNT}/{base}/x86_64");
+    let sums = format!("{dir}/airootfs.sha512");
+    let Some(text) = job.read(&sums) else {
+        job.note(&format!("No {sums} (booted with copytoram?): the live image cannot be checked."));
+        return Ok(());
+    };
+    let Some((want, name)) = parse_checksum(&text) else {
+        return medium_damaged(job, &format!("{sums} is not a valid checksum file"));
+    };
+    let image = format!("{dir}/{name}");
+    job.note("Checking the installation medium: reading the whole live image (this can take a few minutes).");
+    let got = match job.output("sha512sum", &["--", &image]) {
+        Ok(out) => out.split_whitespace().next().unwrap_or_default().to_ascii_lowercase(),
+        Err(e) => return medium_damaged(job, &format!("cannot read {image} ({})", e.0)),
+    };
+    if got != want {
+        return medium_damaged(job, &format!("{image} does not match its checksum"));
+    }
+    job.note("The installation medium is intact.");
+    Ok(())
+}
+
+fn medium_damaged(job: &mut Job, what: &str) -> StepResult {
+    let msg = format!("the installation medium is damaged: {what}; {REWRITE}");
+    job.note(&format!("Preflight: {msg}"));
+    if job.sim() {
+        job.note("Simulation: continuing despite the problem above.");
+        return Ok(());
+    }
+    Err(StepError(msg))
+}
+
 pub fn run(job: &mut Job) -> StepResult {
     let ctx = job.ctx;
     if let Some(inv) = &ctx.inventory {
@@ -100,6 +172,7 @@ pub fn run(job: &mut Job) -> StepResult {
     }
     let mut found = problems(ctx, &|c| on_path(&ctx.facts.path, c));
     found.extend(target_problems(job.read("/proc/mounts").as_deref(), &|p| job.exists(p)));
+    found.extend(payload_problems(job));
     if found.is_empty() {
         job.note("Preflight checks passed.");
     } else {
@@ -111,6 +184,8 @@ pub fn run(job: &mut Job) -> StepResult {
         }
         job.note("Simulation: continuing despite the problems above.");
     }
+    // Last: it reads the whole image, so the quick checks above fail first.
+    check_medium(job)?;
     if let Err(e) = job.run("timedatectl", &["set-ntp", "true"]) {
         job.note(&format!("warning: could not enable NTP in the live system: {}", e.0));
     }
@@ -205,6 +280,35 @@ mod tests {
                 "/dev/mapper/flux-home is already open; close it first"
             ]
         );
+    }
+
+    #[test]
+    fn basedir_comes_from_the_command_line() {
+        assert_eq!(archiso_basedir(None), "arch");
+        assert_eq!(archiso_basedir(Some("BOOT_IMAGE=/vmlinuz quiet\n")), "arch");
+        assert_eq!(archiso_basedir(Some("archisobasedir=flux archisosearchuuid=x\n")), "flux");
+        assert_eq!(archiso_basedir(Some("archisobasedir=a archisobasedir=b")), "b");
+        for bad in ["archisobasedir=", "archisobasedir=../x", "archisobasedir=..", "archisobasedir=a/b"] {
+            assert_eq!(archiso_basedir(Some(bad)), "arch", "{bad}");
+        }
+    }
+
+    #[test]
+    fn checksum_file_lines() {
+        let h = "Ab".repeat(64);
+        assert_eq!(parse_checksum(&format!("{h}  airootfs.sfs\n")), Some(("ab".repeat(64), "airootfs.sfs".into())));
+        assert_eq!(parse_checksum(&format!("{h} *airootfs.erofs")), Some(("ab".repeat(64), "airootfs.erofs".into())));
+        for bad in [
+            String::new(),
+            format!("{h}\n"),
+            format!("{}  airootfs.sfs", "ab".repeat(32)),
+            format!("{}  airootfs.sfs", "zz".repeat(64)),
+            format!("{h}  ../airootfs.sfs"),
+            format!("{h}  .."),
+            format!("{h}  a b"),
+        ] {
+            assert_eq!(parse_checksum(&bad), None, "{bad:?}");
+        }
     }
 
     #[test]
