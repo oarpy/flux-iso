@@ -1,6 +1,7 @@
-//! The end: a card with what was installed, and the choice between restarting and the terminal.
+//! The end: a card with what was installed, and the choice between installing Flux now, restarting and the
+//! terminal.
 
-use super::install::{Chrome, chrome, mmss, wrap_hard};
+use super::install::{Chrome, FluxNow, chrome, mmss, wrap_hard};
 use super::text;
 use crate::i18n::Strings;
 use crate::ui::app::{App, Outcome};
@@ -11,10 +12,25 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Widget};
 
-const BUTTONS: usize = 2;
 const CARD_WIDTH: u16 = 64;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    Flux,
+    Reboot,
+    Terminal,
+}
+
+/// "Install Flux now" until Flux is installed.
+pub fn buttons(app: &App) -> &'static [Button] {
+    match app.install.flux {
+        FluxNow::Installed => &[Button::Reboot, Button::Terminal],
+        FluxNow::Later | FluxNow::Missing => &[Button::Flux, Button::Reboot, Button::Terminal],
+    }
+}
+
 pub fn handle(app: &mut App, key: KeyEvent) -> Outcome {
+    let btns = buttons(app);
     let st = &mut app.install;
     if st.confirm_reboot {
         match key.code {
@@ -26,9 +42,12 @@ pub fn handle(app: &mut App, key: KeyEvent) -> Outcome {
     }
     match key.code {
         KeyCode::Left => st.button = st.button.saturating_sub(1),
-        KeyCode::Right => st.button = (st.button + 1).min(BUTTONS - 1),
-        KeyCode::Enter if st.button == 0 => st.confirm_reboot = true,
-        KeyCode::Enter => return Outcome::Quit,
+        KeyCode::Right => st.button = (st.button + 1).min(btns.len() - 1),
+        KeyCode::Enter => match btns[st.button.min(btns.len() - 1)] {
+            Button::Flux => return Outcome::InstallFlux,
+            Button::Reboot => st.confirm_reboot = true,
+            Button::Terminal => return Outcome::Quit,
+        },
         _ => {}
     }
     Outcome::Continue
@@ -62,7 +81,17 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings)
     ];
     let w = CARD_WIDTH.min(area.width.saturating_sub(4));
     let card_h = rows.len() as u16 + 6;
-    let used = card_h + 4;
+    let flux_line = match st.flux {
+        FluxNow::Later => s.done_flux_later,
+        FluxNow::Installed => s.done_flux_ok,
+        FluxNow::Missing => s.done_flux_missing,
+    };
+    let notes: Vec<(String, Style)> = wrap_hard(flux_line, w as usize - 2)
+        .into_iter()
+        .map(|l| (l, theme.fg(if st.flux == FluxNow::Missing { WARN } else { MUTED })))
+        .chain(wrap_hard(s.done_usb, w as usize - 2).into_iter().map(|l| (l, theme.fg(DIM))))
+        .collect();
+    let used = card_h + notes.len() as u16 + 3;
     let top = body.y + body.height.saturating_sub(used) / 2;
     let x = (area.width - w) / 2;
     let card = Rect::new(x, top, w, card_h.min(body.height));
@@ -82,13 +111,18 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings)
         text(buf, inner, inner.x + 20, y, iw.saturating_sub(18), value, Style::default());
     }
     let mut y = card.y + card_h + 1;
-    for line in wrap_hard(s.done_usb, w as usize - 2) {
-        text(buf, body, x + 1, y, w as usize - 2, &line, theme.fg(DIM));
+    for (line, style) in &notes {
+        text(buf, body, x + 1, y, w as usize - 2, line, *style);
         y += 1;
     }
     y += 1;
     let mut bx = x + 1;
-    for (i, label) in [s.btn_reboot, s.btn_terminal].iter().enumerate() {
+    let labels = buttons(app).iter().map(|b| match b {
+        Button::Flux => s.btn_flux,
+        Button::Reboot => s.btn_reboot,
+        Button::Terminal => s.btn_terminal,
+    });
+    for (i, label) in labels.enumerate() {
         let (mark, mark_style, style) = if i == st.button {
             ("▶ ", theme.bold(CYAN), theme.bold(CYAN))
         } else {

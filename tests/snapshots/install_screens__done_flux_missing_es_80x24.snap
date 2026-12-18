@@ -1,0 +1,28 @@
+---
+source: tests/install_screens.rs
+expression: out
+---
+ █▀▀ █   █ █ ▀▄▀   Instalador Flux OS                                    v0.1.0
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  12:30  ·  100%      ◆ Simulación · sin cambios
+ ──────────────────────────────────────────────────────────────────────────────
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100%
+
+
+        ╭──────────────────────────────────────────────────────────────╮
+        │                                                              │
+        │  ✓ Simulación completa                                       │
+        │                                                              │
+        │  Tiempo total      12:30                                     │
+        │  Distribución      CachyOS                                   │
+        │  Disco             Samsung SSD 980 PRO 2TB                   │
+        │  Usuario           adrao                                     │
+        │                                                              │
+        ╰──────────────────────────────────────────────────────────────╯
+
+         Flux no se instaló: se va a instalar en el primer arranque.
+         Al reiniciar, sacá el USB de instalación.
+
+         ▶ Instalar Flux ahora    Reiniciar    Salir a la terminal
+
+ ──────────────────────────────────────────────────────────────────────────────
+ ←→ Cambiar   Enter Aceptar                          ◆ Simulación · sin cambios

@@ -4,6 +4,7 @@
 use super::text;
 use crate::engine::{Failure, Progress, Step};
 use crate::i18n::Strings;
+use crate::plan::Plan;
 use crate::ui::app::{App, Outcome, Screen};
 use crate::ui::theme::{CYAN, DANGER, DIM, MUTED, RULE, SUCCESS, Theme, VIOLET};
 use crate::ui::widgets::{HEADER_HEIGHT, comet_bar, header, key_bar, progress_bar};
@@ -49,6 +50,21 @@ pub struct State {
     pub button: usize,
     /// The "remove the USB" question on `Done`.
     pub confirm_reboot: bool,
+    /// What the engine was given: on `Done` the new system is still mounted, and this says how to release it.
+    pub plan: Option<Plan>,
+    /// "Install Flux now" on `Done`.
+    pub flux: FluxNow,
+}
+
+/// Whether Flux was installed from the final screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FluxNow {
+    /// Not tried: the first boot installs it.
+    #[default]
+    Later,
+    Installed,
+    /// Tried, and Flux's installer did not finish: the first boot installs it.
+    Missing,
 }
 
 impl Default for State {
@@ -65,6 +81,8 @@ impl Default for State {
             scroll: 0,
             button: 0,
             confirm_reboot: false,
+            plan: None,
+            flux: FluxNow::Later,
         }
     }
 }

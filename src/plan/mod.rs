@@ -50,7 +50,7 @@ pub struct Plan {
     /// Size of the root partition (inside LUKS when `encrypt`) in GiB. `Some(n)`: root is `n` GiB and the rest
     /// of the system disk is left unallocated (free space). `None`: root takes the whole system disk after the
     /// 1 GiB ESP. `/home` lives on root (btrfs `@home` subvolume, or a directory) unless `home_disk` is set, in
-    /// which case `/home` uses that whole disk.
+    /// which case `/home` goes there (see `home_size_gib`).
     pub root_size_gib: Option<u64>,
     /// Size of the `/home` partition (inside LUKS when `encrypt`) in GiB, when `home_disk` is set. `Some(n)`:
     /// `/home` is `n` GiB and the rest of the home disk is left unallocated. `None`: `/home` takes the whole disk.

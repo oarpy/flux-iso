@@ -11,10 +11,12 @@ use crate::plan::validate::{Problem, validate_plan, validate_secrets};
 use crate::plan::{Plan, SecretsInput, StepId};
 use crate::probe::{self, Inventory, Runner, SystemRunner};
 use crate::ui::app::{App, Outcome, Screen};
+use crate::ui::screens::install::FluxNow;
 use ratatui::crossterm::event::{
     self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode, KeyEventKind, KeyModifiers,
 };
 use ratatui::crossterm::execute;
+use ratatui::crossterm::terminal::{EnterAlternateScreen, enable_raw_mode};
 use std::io::stdout;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -197,6 +199,7 @@ pub fn start_install(
     app.secrets = SecretsInput::default();
     let rx = engine::spawn(ctx, engine_secrets, exec, log.clone());
     app.begin_install(log.path());
+    app.install.plan = Some(plan);
     Some(rx)
 }
 
@@ -234,6 +237,40 @@ pub fn drain_progress(rx: &mut Option<Receiver<Progress>>, app: &mut App) {
 fn restore_terminal() {
     let _ = execute!(stdout(), DisableBracketedPaste);
     ratatui::restore();
+}
+
+/// Take the screen back after another program used the terminal.
+fn reclaim_terminal(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()> {
+    enable_raw_mode()?;
+    execute!(stdout(), EnterAlternateScreen, EnableBracketedPaste)?;
+    terminal.clear()
+}
+
+/// "Install Flux now": the terminal goes to Flux's installer, inside the new system, and comes back to the final
+/// screen. A simulation only says so.
+fn install_flux(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> std::io::Result<()> {
+    let s = app.strings();
+    let Some(plan) = app.install.plan.clone().filter(|_| app.mode == Mode::Real) else {
+        app.toast = Some(s.sim_flux.to_string());
+        return Ok(());
+    };
+    restore_terminal();
+    let installed = crate::flux_now::run(Path::new(engine::TARGET), &plan.username, &plan.locale, s.flux_pause);
+    reclaim_terminal(terminal)?;
+    app.install.flux = if installed { FluxNow::Installed } else { FluxNow::Missing };
+    app.install.button = 0;
+    Ok(())
+}
+
+/// Leaving the final screen: unmount the new system and close its volumes (the install leaves them for
+/// "Install Flux now"). A simulation mounted nothing.
+fn release_target(app: &App) {
+    let Some(plan) = app.install.plan.as_ref().filter(|_| app.screen == Screen::Done && app.mode == Mode::Real) else {
+        return;
+    };
+    if let Err(e) = engine::release(plan, &mut RealExec, &Log::memory()) {
+        eprintln!("flux-iso: {e}");
+    }
 }
 
 /// How the loop ended.
@@ -294,6 +331,11 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App, opts: &Opt
                         }
                     }
                     Outcome::Retry => retry(app),
+                    Outcome::InstallFlux => {
+                        if let Err(e) = install_flux(terminal, app) {
+                            return End::Io(e);
+                        }
+                    }
                     other => return End::Done(Box::new(other)),
                 }
             }
@@ -330,6 +372,7 @@ pub fn run(opts: Options) -> ExitCode {
     let _ = execute!(stdout(), EnableBracketedPaste);
     let end = event_loop(&mut terminal, &mut app, &opts);
     restore_terminal();
+    release_target(&app);
 
     match end {
         End::Done(outcome) => finish(*outcome, &opts, &app),
@@ -360,7 +403,7 @@ pub fn quit_code(app: &App) -> u8 {
 fn finish(outcome: Outcome, opts: &Options, app: &App) -> ExitCode {
     match outcome {
         Outcome::Quit => ExitCode::from(quit_code(app)),
-        Outcome::Continue | Outcome::Retry | Outcome::Install(..) => ExitCode::SUCCESS,
+        Outcome::Continue | Outcome::Retry | Outcome::Install(..) | Outcome::InstallFlux => ExitCode::SUCCESS,
         Outcome::Reboot => reboot(app),
         Outcome::Relaunch => ExitCode::from(EXIT_RELAUNCH),
         Outcome::Export(plan) => {

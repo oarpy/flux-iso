@@ -22,10 +22,10 @@ expression: out
                   │                                                              │
                   ╰──────────────────────────────────────────────────────────────╯
 
+                   Flux se instala en el primer arranque, o ahora mismo.
                    Al reiniciar, sacá el USB de instalación.
 
-                   ▶ Reiniciar    Salir a la terminal
-
+                   ▶ Instalar Flux ahora    Reiniciar    Salir a la terminal
 
 
 

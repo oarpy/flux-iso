@@ -226,6 +226,20 @@ fn a_failing_step_cleans_up_and_reports() {
 }
 
 #[test]
+fn a_finished_install_stays_mounted_until_it_is_released() {
+    let p = plan();
+    let (c, s) = (ctx(p.clone(), true), secrets(&p));
+    let mut exec = SimExec::new(FixtureRoot.path());
+    let log = Log::memory();
+    run(&c, &s, &mut exec, &log, None).unwrap();
+    let t = exec.transcript();
+    assert!(!t.contains("umount -R") && !t.contains("cryptsetup close"), "{t}");
+    flux_iso::engine::release(&p, &mut exec, &log).unwrap();
+    let t = exec.transcript();
+    assert!(t.ends_with("$ umount -R /mnt\n$ cryptsetup close flux-home\n$ cryptsetup close flux-root"), "{t}");
+}
+
+#[test]
 fn preflight_in_simulation_continues_despite_problems() {
     let p = plan();
     let (c, s) = (ctx(p.clone(), false), secrets(&p));

@@ -1,6 +1,7 @@
 pub mod cli;
 pub mod distro;
 pub mod engine;
+pub mod flux_now;
 pub mod i18n;
 pub mod live;
 pub mod mode;

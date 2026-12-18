@@ -5,7 +5,7 @@ pub mod log;
 pub mod steps;
 pub mod wifi;
 
-use crate::engine::exec::{Exec, Secret};
+use crate::engine::exec::{Cmd, Exec, Secret};
 use crate::engine::job::Job;
 use crate::engine::log::Log;
 use crate::plan::{Plan, SecretsInput};
@@ -242,6 +242,20 @@ pub fn run(
     Ok(())
 }
 
+/// Unmounts the new system and closes its LUKS volumes. A successful run leaves them for the final screen, which
+/// can still install Flux into the new system; this runs once that screen is left.
+pub fn release(plan: &Plan, exec: &mut dyn Exec, log: &Log) -> Result<(), String> {
+    let mut run = |program: &str, args: &[&str]| exec.run(&Cmd::new(program, args), log).map_err(|e| e.to_string());
+    run("umount", &["-R", TARGET])?;
+    if plan.encrypt {
+        if plan.home_disk.is_some() {
+            run("cryptsetup", &["close", LUKS_HOME])?;
+        }
+        run("cryptsetup", &["close", LUKS_ROOT])?;
+    }
+    Ok(())
+}
+
 /// Runs the engine on its own thread, reporting through the returned channel.
 pub fn spawn(ctx: Ctx, secrets: Secrets, mut exec: Box<dyn Exec>, log: Log) -> Receiver<Progress> {
     let (tx, rx) = channel();
@@ -255,7 +269,8 @@ pub fn spawn(ctx: Ctx, secrets: Secrets, mut exec: Box<dyn Exec>, log: Log) -> R
     rx
 }
 
-/// The pure "what would this plan do" layer: the engine over a `SimExec`, returning its transcript.
+/// The pure "what would this plan do" layer: the engine over a `SimExec`, returning its transcript. A successful
+/// run ends with the [`release`] of the final screen.
 pub fn simulate(
     ctx: &Ctx,
     secrets: &Secrets,
@@ -264,6 +279,7 @@ pub fn simulate(
 ) -> (Result<(), Failure>, String) {
     let mut exec = exec::SimExec::new(sim_root).with_outputs(outputs);
     let log = Log::memory_as(Path::new(INSTALLED_LOG));
-    let result = run(ctx, secrets, &mut exec, &log, None);
+    let result = run(ctx, secrets, &mut exec, &log, None)
+        .and_then(|()| release(&ctx.plan, &mut exec, &log).map_err(|error| Failure { step: Step::Finalize, error }));
     (result, exec.transcript())
 }

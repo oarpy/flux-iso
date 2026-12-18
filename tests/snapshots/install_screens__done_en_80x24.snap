@@ -19,10 +19,10 @@ expression: out
         │                                                              │
         ╰──────────────────────────────────────────────────────────────╯
 
+         Flux installs on the first boot, or right now.
          When it restarts, remove the installation USB.
 
-         ▶ Restart    Exit to the terminal
-
+         ▶ Install Flux now    Restart    Exit to the terminal
 
  ──────────────────────────────────────────────────────────────────────────────
  ←→ Switch   Enter Accept                             ◆ Simulation · no changes

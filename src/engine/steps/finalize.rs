@@ -1,7 +1,8 @@
-//! Last step: keep the log, unmount, close LUKS.
+//! Last step: keep the log in the new system. The system stays mounted for the final screen, which can still
+//! install Flux into it; [`crate::engine::release`] unmounts it once that screen is left.
 
 use crate::engine::job::{Job, StepResult};
-use crate::engine::{INSTALLED_LOG, LUKS_HOME, LUKS_ROOT, TARGET};
+use crate::engine::{INSTALLED_LOG, TARGET};
 
 pub fn run(job: &mut Job) -> StepResult {
     match job.log.path() {
@@ -12,16 +13,6 @@ pub fn run(job: &mut Job) -> StepResult {
             }
         }
         None => job.note("no log file to copy"),
-    }
-    job.run("umount", &["-R", TARGET])?;
-    job.mounted = false;
-    if job.ctx.plan.encrypt {
-        if job.ctx.plan.home_disk.is_some() {
-            job.run("cryptsetup", &["close", LUKS_HOME])?;
-            job.opened.retain(|n| *n != LUKS_HOME);
-        }
-        job.run("cryptsetup", &["close", LUKS_ROOT])?;
-        job.opened.retain(|n| *n != LUKS_ROOT);
     }
     Ok(())
 }

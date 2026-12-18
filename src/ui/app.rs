@@ -82,6 +82,8 @@ pub enum Outcome {
     Reboot,
     /// Exit 75: the launcher starts the installer again, from the resume file.
     Relaunch,
+    /// Hand the terminal to Flux's installer, inside the new system; the final screen comes back after it.
+    InstallFlux,
 }
 
 pub struct App {

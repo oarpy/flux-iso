@@ -7,7 +7,7 @@ use flux_iso::engine::{Failure, Progress, Step};
 use flux_iso::i18n::{self, Lang};
 use flux_iso::mode::{Mode, SimReason};
 use flux_iso::ui::app::{App, Outcome, Screen};
-use flux_iso::ui::screens::install::{self, StepState, mmss};
+use flux_iso::ui::screens::install::{self, FluxNow, StepState, mmss};
 use flux_iso::ui::theme::{Depth, Theme};
 use flux_iso::ui::widgets::comet_bar;
 use ratatui::buffer::Buffer;
@@ -281,7 +281,9 @@ fn the_final_screen() {
                 "CachyOS",
                 "Samsung SSD 980 PRO 2TB",
                 "Usuario           adrao",
+                "Flux se instala en el primer arranque, o ahora mismo.",
                 "Al reiniciar, sacá el USB de instalación.",
+                "▶ Instalar Flux ahora",
                 "Reiniciar",
                 "Salir a la terminal",
                 "Tiempo total",
@@ -290,14 +292,17 @@ fn the_final_screen() {
         insta::assert_snapshot!(format!("done_es_{w}x{h}"), out);
     }
     let out = render(&mut done(Lang::En), 80, 24);
-    has_all(&out, &["Simulation complete", "Total time", "When it restarts, remove the installation USB."]);
+    has_all(
+        &out,
+        &["Simulation complete", "Total time", "When it restarts, remove the installation USB.", "Install Flux now"],
+    );
     insta::assert_snapshot!("done_en_80x24", out);
 }
 
 #[test]
 fn restart_asks_to_remove_the_usb_first() {
     let mut a = done(Lang::Es);
-    assert!(matches!(press(&mut a, "enter"), Outcome::Continue));
+    assert!(matches!(press(&mut a, "right enter"), Outcome::Continue));
     for (w, h) in SIZES {
         let out = render(&mut a, w, h);
         let flat = out.lines().map(|l| l.replace(['│', '╭', '╮', '╰', '╯', '─'], " ")).collect::<Vec<_>>().join(" ");
@@ -309,8 +314,42 @@ fn restart_asks_to_remove_the_usb_first() {
     press(&mut a, "esc");
     assert!(!a.install.confirm_reboot);
     assert!(matches!(press(&mut a, "enter enter"), Outcome::Reboot));
-    assert!(matches!(press(&mut done(Lang::Es), "right enter"), Outcome::Quit));
+    assert!(matches!(press(&mut done(Lang::Es), "right right enter"), Outcome::Quit));
+    assert!(matches!(press(&mut done(Lang::Es), "right right right enter"), Outcome::Quit));
     assert!(matches!(press(&mut done(Lang::Es), "ctrl-c"), Outcome::Quit));
+}
+
+#[test]
+fn flux_can_be_installed_from_the_final_screen() {
+    let mut a = done(Lang::Es);
+    assert!(matches!(press(&mut a, "enter"), Outcome::InstallFlux));
+    assert!(!a.install.confirm_reboot);
+
+    // Installed: the button goes, Enter restarts.
+    let mut a = done(Lang::Es);
+    a.install.flux = FluxNow::Installed;
+    for (w, h) in SIZES {
+        let out = render(&mut a, w, h);
+        has_all(&out, &["Flux quedó instalado", "▶ Reiniciar", "Salir a la terminal"]);
+        assert!(!out.contains("Instalar Flux ahora"), "{out}");
+        insta::assert_snapshot!(format!("done_flux_installed_es_{w}x{h}"), out);
+    }
+    press(&mut a, "enter");
+    assert!(a.install.confirm_reboot);
+    assert!(matches!(press(&mut done_with(FluxNow::Installed), "right enter"), Outcome::Quit));
+
+    // Not finished: the first boot installs it, and it can be tried again.
+    let mut a = done_with(FluxNow::Missing);
+    let out = render(&mut a, 80, 24);
+    has_all(&out, &["Flux no se instaló: se va a instalar en el primer arranque.", "▶ Instalar Flux ahora"]);
+    insta::assert_snapshot!("done_flux_missing_es_80x24", out);
+    assert!(matches!(press(&mut a, "enter"), Outcome::InstallFlux));
+}
+
+fn done_with(flux: FluxNow) -> App {
+    let mut a = done(Lang::Es);
+    a.install.flux = flux;
+    a
 }
 
 #[test]
