@@ -31,13 +31,6 @@ macro_rules! choice_enum {
 choice_enum!(Distro { Arch => "Arch Linux", "arch"; Cachyos => "CachyOS", "cachyos" });
 choice_enum!(Filesystem { Btrfs => "Btrfs", "btrfs"; Ext4 => "ext4", "ext4" });
 choice_enum!(Bootloader { SystemdBoot => "systemd-boot", "systemd-boot"; Grub => "GRUB", "grub" });
-choice_enum!(Compositor {
-    Hyprland => "Hyprland", "hyprland";
-    Niri => "Niri", "niri";
-    Sway => "Sway", "sway";
-    Mango => "Mango", "mango";
-    Umbriel => "Umbriel", "umbriel";
-});
 
 /// Stable link path of a disk (e.g. `/dev/disk/by-id/...`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,13 +52,16 @@ pub struct Plan {
     /// 1 GiB ESP. `/home` lives on root (btrfs `@home` subvolume, or a directory) unless `home_disk` is set, in
     /// which case `/home` uses that whole disk.
     pub root_size_gib: Option<u64>,
+    /// Size of the `/home` partition (inside LUKS when `encrypt`) in GiB, when `home_disk` is set. `Some(n)`:
+    /// `/home` is `n` GiB and the rest of the home disk is left unallocated. `None`: `/home` takes the whole disk.
+    /// Ignored without a `home_disk`.
+    #[serde(default)]
+    pub home_size_gib: Option<u64>,
     pub filesystem: Filesystem,
     pub encrypt: bool,
     pub bootloader: Bootloader,
     pub hostname: String,
     pub username: String,
-    pub compositor: Compositor,
-    pub optional_pkgs: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -134,23 +130,21 @@ pub enum StepId {
     Disk,
     Storage,
     User,
-    Compositor,
-    Apps,
     Summary,
 }
 
 impl StepId {
-    pub const ALL: [StepId; 9] = [
+    pub const ALL: [StepId; 7] = [
         StepId::Distro,
         StepId::Locale,
         StepId::Timezone,
         StepId::Disk,
         StepId::Storage,
         StepId::User,
-        StepId::Compositor,
-        StepId::Apps,
         StepId::Summary,
     ];
+    /// How many steps the wizard has.
+    pub const COUNT: usize = Self::ALL.len();
 
     pub fn index(self) -> usize {
         self as usize
@@ -167,13 +161,13 @@ pub struct Draft {
     pub system_disk: Option<DiskId>,
     pub home_disk: Option<DiskId>,
     pub root_size_gib: Option<u64>,
+    #[serde(default)]
+    pub home_size_gib: Option<u64>,
     pub filesystem: Filesystem,
     pub encrypt: bool,
     pub bootloader: Bootloader,
     pub hostname: Option<String>,
     pub username: Option<String>,
-    pub compositor: Option<Compositor>,
-    pub optional_pkgs: Vec<String>,
 }
 
 impl Default for Draft {
@@ -186,13 +180,12 @@ impl Default for Draft {
             system_disk: None,
             home_disk: None,
             root_size_gib: None,
+            home_size_gib: None,
             filesystem: Filesystem::Btrfs,
             encrypt: false,
             bootloader: Bootloader::SystemdBoot,
             hostname: None,
             username: None,
-            compositor: None,
-            optional_pkgs: Vec::new(),
         }
     }
 }
@@ -216,9 +209,6 @@ impl Draft {
         if self.hostname.is_none() || self.username.is_none() {
             out.push(StepId::User);
         }
-        if self.compositor.is_none() {
-            out.push(StepId::Compositor);
-        }
         out
     }
 
@@ -232,13 +222,13 @@ impl Draft {
             system_disk: self.system_disk.clone()?,
             home_disk: self.home_disk.clone(),
             root_size_gib: self.root_size_gib,
+            // Only a /home disk has a /home size.
+            home_size_gib: self.home_size_gib.filter(|_| self.home_disk.is_some()),
             filesystem: self.filesystem,
             encrypt: self.encrypt,
             bootloader: self.bootloader,
             hostname: self.hostname.clone()?,
             username: self.username.clone()?,
-            compositor: self.compositor?,
-            optional_pkgs: self.optional_pkgs.clone(),
         })
     }
 }
@@ -253,13 +243,12 @@ impl From<Plan> for Draft {
             system_disk: Some(p.system_disk),
             home_disk: p.home_disk,
             root_size_gib: p.root_size_gib,
+            home_size_gib: p.home_size_gib,
             filesystem: p.filesystem,
             encrypt: p.encrypt,
             bootloader: p.bootloader,
             hostname: Some(p.hostname),
             username: Some(p.username),
-            compositor: Some(p.compositor),
-            optional_pkgs: p.optional_pkgs,
         }
     }
 }
@@ -298,7 +287,6 @@ mod tests {
         check(&Distro::ALL, Distro::id);
         check(&Filesystem::ALL, Filesystem::id);
         check(&Bootloader::ALL, Bootloader::id);
-        check(&Compositor::ALL, Compositor::id);
     }
 
     fn full_plan() -> Plan {
@@ -311,13 +299,12 @@ mod tests {
             system_disk: DiskId("/dev/disk/by-id/nvme-X".into()),
             home_disk: None,
             root_size_gib: None,
+            home_size_gib: None,
             filesystem: Filesystem::Btrfs,
             encrypt: false,
             bootloader: Bootloader::SystemdBoot,
             hostname: "flux".into(),
             username: "rao".into(),
-            compositor: Compositor::Hyprland,
-            optional_pkgs: vec!["firefox".into()],
         }
     }
 
@@ -333,6 +320,22 @@ mod tests {
         assert!(j.contains("\"distro\": \"cachyos\""));
         assert!(j.contains("\"bootloader\": \"systemd-boot\""));
         assert!(j.contains("\"version\": 1"));
+    }
+
+    #[test]
+    fn home_size_is_optional_in_json() {
+        let j = full_plan().to_json().replace("  \"home_size_gib\": null,\n", "");
+        assert!(!j.contains("home_size_gib"));
+        assert_eq!(Plan::from_json(&j).unwrap(), full_plan());
+    }
+
+    #[test]
+    fn draft_drops_the_home_size_without_a_home_disk() {
+        let mut d = Draft::from(full_plan());
+        d.home_size_gib = Some(100);
+        assert_eq!(d.to_plan().unwrap().home_size_gib, None);
+        d.home_disk = Some(DiskId("/dev/disk/by-id/ata-Y".into()));
+        assert_eq!(d.to_plan().unwrap().home_size_gib, Some(100));
     }
 
     #[test]
@@ -374,7 +377,7 @@ mod tests {
     fn draft_missing_and_to_plan() {
         use StepId::*;
         let mut d = Draft::default();
-        assert_eq!(d.missing(), vec![Distro, Locale, Timezone, Disk, User, Compositor]);
+        assert_eq!(d.missing(), vec![Distro, Locale, Timezone, Disk, User]);
         assert!(d.to_plan().is_none());
         let p = full_plan();
         d = Draft::from(p.clone());
@@ -386,8 +389,8 @@ mod tests {
     fn labels_and_steps() {
         assert_eq!(Distro::Cachyos.label(), "CachyOS");
         assert_eq!(Bootloader::SystemdBoot.label(), "systemd-boot");
-        assert_eq!(Compositor::ALL.len(), 5);
-        assert_eq!(StepId::Summary.index(), 8);
+        assert_eq!(StepId::COUNT, 7);
+        assert_eq!(StepId::Summary.index(), 6);
         assert_eq!(StepId::ALL[3], StepId::Disk);
     }
 }

@@ -3,11 +3,11 @@ source: tests/wizard_choices.rs
 expression: render(&mut a)
 ---
  █▀▀ █   █ █ ▀▄▀   Instalador Flux OS                                                        v0.1.0
- █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  paso 6 de 9                             ◆ Simulación · sin cambios
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  paso 6 de 7                             ◆ Simulación · sin cambios
  ──────────────────────────────────────────────────────────────────────────────────────────────────
- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━─────────────────────────────────────────  56%
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━───────────────────────────  71%
 
- Pasos                        6/9 │ Tu usuario
+ Pasos                        6/7 │ Tu usuario
  ──────────────────────────────── │ Tu cuenta es administradora (sudo). root queda bloqueado.
  ●  Distribución CachyOS          │
  ●  Idioma y teclado es_AR · la-… │ ▌ Nombre del equipo   › flux▏
@@ -15,9 +15,9 @@ expression: render(&mut a)
  ●  Disco Samsung SSD 980 PRO 2TB │   Contraseña          ›
  ●  Almacenamiento Btrfs          │   Repetir             ›
  ▸  Usuario                       │
- ○  Compositor                    │
- ○  Apps y agentes                │
  ○  Resumen                       │
+                                  │
+                                  │
                                   │
                                   │
                                   │

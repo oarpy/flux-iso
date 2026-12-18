@@ -1,7 +1,5 @@
 //! One module per screen; each has a `handle` (keys) and a `draw` (render into the buffer).
 
-pub mod apps;
-pub mod compositor;
 pub mod confirm;
 pub mod disk;
 pub mod disk_space;

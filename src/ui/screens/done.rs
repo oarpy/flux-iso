@@ -58,7 +58,7 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings)
         (s.done_time, mmss(total)),
         (s.sum_labels[0], distro.to_string()),
         (s.sum_labels[3], disk),
-        (s.sum_labels[7], app.draft.compositor.map(|c| c.label().to_string()).unwrap_or_default()),
+        (s.sum_labels[6], app.draft.username.clone().unwrap_or_default()),
     ];
     let w = CARD_WIDTH.min(area.width.saturating_sub(4));
     let card_h = rows.len() as u16 + 6;

@@ -1,4 +1,4 @@
-//! Step 9: everything chosen, row by row, with what is still wrong and the buttons that end the wizard.
+//! Last step: everything chosen, row by row, with what is still wrong and the buttons that end the wizard.
 
 use super::disk::{reason, title};
 use super::{text, wrap};
@@ -77,10 +77,11 @@ fn problem_text(app: &App, p: &Problem, s: &Strings) -> String {
         Problem::HomeSameAsSystem => s.prob_home_same.into(),
         Problem::RootTooSmall => s.prob_root_small.into(),
         Problem::RootTooLarge => s.prob_root_large.into(),
+        Problem::HomeTooSmall => s.prob_home_small.into(),
+        Problem::HomeTooLarge => s.prob_home_large.into(),
         Problem::UnknownLocale => s.prob_locale.into(),
         Problem::UnknownKeymap => s.prob_keymap.into(),
         Problem::UnknownTimezone => s.prob_timezone.into(),
-        Problem::UnknownApp(name) => Strings::with_n(s.prob_app, name),
         Problem::PasswordEmpty => s.sum_password_missing.into(),
         Problem::PasswordMismatch => s.prob_password_mismatch.into(),
         Problem::PassphraseTooShort => s.prob_pass_short.into(),
@@ -175,6 +176,9 @@ fn rows(app: &App, s: &Strings) -> Vec<Row> {
         if let Some(gib) = d.root_size_gib {
             parts.push(Strings::with_n(s.sum_root, gib));
         }
+        if let Some(gib) = d.home_size_gib.filter(|_| d.home_disk.is_some()) {
+            parts.push(Strings::with_n(s.sum_home, gib));
+        }
         parts.join(" · ")
     };
     push(&mut out, StepId::Storage, labels[5], d.system_disk.as_ref().map(|_| storage), None);
@@ -185,13 +189,6 @@ fn rows(app: &App, s: &Strings) -> Vec<Row> {
         d.username.as_ref().zip(d.hostname.as_ref()).map(|(u, h)| format!("{u} @ {h}")),
         None,
     );
-    push(&mut out, StepId::Compositor, labels[7], d.compositor.map(|c| c.label().to_string()), None);
-    let apps = if d.optional_pkgs.is_empty() {
-        s.sum_no_apps.to_string()
-    } else {
-        d.optional_pkgs.iter().map(|n| app_label(app, n)).collect::<Vec<_>>().join(", ")
-    };
-    push(&mut out, StepId::Apps, labels[8], Some(apps), None);
     let (gpu, tone) = gpu_value(app, s);
     // The GPU belongs to no step: Enter on it leaves the screen where it is.
     out.push(Row { step: StepId::Summary, label: s.sum_gpu, value: gpu, tone, notes: Vec::new() });
@@ -224,17 +221,6 @@ fn empty_secret(app: &App, p: &Problem) -> bool {
         Problem::PassphraseTooShort => app.secrets.passphrase.is_empty(),
         _ => false,
     }
-}
-
-fn app_label(app: &App, name: &str) -> String {
-    app.inv
-        .apps
-        .categories
-        .iter()
-        .flat_map(|c| &c.apps)
-        .find(|a| a.name == name)
-        .map(|a| a.label.clone())
-        .unwrap_or_else(|| name.to_string())
 }
 
 fn primary_label(app: &App, s: &Strings) -> &'static str {

@@ -3,11 +3,11 @@ source: tests/wizard_start.rs
 expression: out
 ---
  █▀▀ █   █ █ ▀▄▀   Instalador Flux OS                                                        v0.1.0
- █▀  █▄▄ █▄█ ▄▀▄   ◆ —  ·  paso 1 de 9                                   ◆ Simulación · sin cambios
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ —  ·  paso 1 de 7                                   ◆ Simulación · sin cambios
  ──────────────────────────────────────────────────────────────────────────────────────────────────
  ─────────────────────────────────────────────────────────────────────────────────────────────   0%
 
- Pasos                        1/9 │ ¿Qué distribución instalamos?
+ Pasos                        1/7 │ ¿Qué distribución instalamos?
  ──────────────────────────────── │ Las dos quedan con Flux encima.
  ▸  Distribución                  │
  ○  Idioma y teclado              │ ▌ ●  CachyOS
@@ -15,9 +15,9 @@ expression: out
  ○  Disco                         │      Tu CPU soporta x86-64-v3: se usan esos paquetes
  ○  Almacenamiento                │
  ○  Usuario                       │   ○  Arch Linux
- ○  Compositor                    │      Arch puro, kernel linux, mirrors oficiales
- ○  Apps y agentes                │
- ○  Resumen                       │
+ ○  Resumen                       │      Arch puro, kernel linux, mirrors oficiales
+                                  │
+                                  │
                                   │
                                   │
                                   │

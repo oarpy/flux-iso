@@ -3,11 +3,11 @@ source: tests/wizard_summary.rs
 expression: out
 ---
  █▀▀ █   █ █ ▀▄▀   Instalador Flux OS                                                        v0.1.0
- █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  paso 9 de 9                             ◆ Simulación · sin cambios
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  paso 7 de 7                             ◆ Simulación · sin cambios
  ──────────────────────────────────────────────────────────────────────────────────────────────────
- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────  89%
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━─────────────  86%
 
- Pasos                        9/9 │ Revisá todo antes de instalar
+ Pasos                        7/7 │ Revisá todo antes de instalar
  ──────────────────────────────── │ Enter sobre una fila te lleva a ese paso.
  ●  Distribución CachyOS          │
  ●  Idioma y teclado es_AR · la-… │ ▌ Distribución   CachyOS · linux-cachyos · x86-64-v3
@@ -15,14 +15,14 @@ expression: out
  ●  Disco Samsung SSD 980 PRO 2TB │   Zona horaria   America/Argentina/Buenos_Aires
  ●  Almacenamiento Btrfs · LUKS   │   Disco          Samsung SSD 980 PRO 2TB (se borra entero)
  ●  Usuario adrao                 │   /home          WDC WD40EFRX-68N32N0 (se borra entero)
- ●  Compositor Hyprland           │   Almacenamiento btrfs · cifrado LUKS2 · systemd-boot
- ●  Apps y agentes 3 elegidas     │   Usuario        adrao @ flux-pc
- ▸  Resumen                       │   Compositor     Hyprland
-                                  │   Apps           Claude Code, Zen Browser, GitLab CLI (glab)
+ ▸  Resumen                       │   Almacenamiento btrfs · cifrado LUKS2 · systemd-boot
+                                  │   Usuario        adrao @ flux-pc
                                   │   GPU            NVIDIA GeForce RTX 3050 Mobile · driver
                                   │                  nvidia-open (chwd)
                                   │
                                   │  ▶ Instalar    Guardar plan    Salir
+                                  │
+                                  │
                                   │
                                   │
                                   │

@@ -115,7 +115,7 @@ pub fn comet_bar(area: Rect, buf: &mut Buffer, theme: &Theme, tick: usize) {
     }
 }
 
-/// The left rail: "Steps  n/9", a rule, then nine rows. Done steps `●` (success, with their value
+/// The left rail: "Steps  n/7", a rule, then one row per step. Done steps `●` (success, with their value
 /// dimmed), the current one `▸` (cyan, bold), the rest `○` (dim). Row `i` is `values[i]`.
 pub fn step_rail(
     area: Rect,
@@ -123,13 +123,13 @@ pub fn step_rail(
     theme: &Theme,
     s: &Strings,
     current: StepId,
-    values: &[Option<String>; 9],
+    values: &[Option<String>; StepId::COUNT],
 ) {
     if area.height < 2 {
         return;
     }
     put(buf, area, area.x + 1, area.y, s.steps_title, area.width as usize, theme.bold(MUTED));
-    put_right(buf, area, area.y, &format!("{}/9 ", current.index() + 1), theme.fg(MUTED));
+    put_right(buf, area, area.y, &format!("{}/{} ", current.index() + 1, StepId::COUNT), theme.fg(MUTED));
     fill_rule(buf, area, area.y + 1, area.x + 1, area.x + area.width - 1, theme);
     for (i, step) in StepId::ALL.iter().enumerate() {
         let y = area.y + 2 + i as u16;

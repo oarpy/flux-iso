@@ -3,11 +3,11 @@ source: tests/widgets.rs
 expression: out
 ---
  █▀▀ █   █ █ ▀▄▀   Instalador Flux OS                                                        v0.1.0
- █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  paso 4 de 9                             ◆ Simulación · sin cambios
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  paso 4 de 7                             ◆ Simulación · sin cambios
  ──────────────────────────────────────────────────────────────────────────────────────────────────
- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────────────────────────────────────────────  33%
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━─────────────────────────────────────────────────────  43%
 
- Pasos                        4/9
+ Pasos                        4/7
  ────────────────────────────────
  ●  Distribución CachyOS
  ●  Idioma y teclado es_AR · lat…
@@ -15,9 +15,9 @@ expression: out
  ▸  Disco
  ○  Almacenamiento
  ○  Usuario
- ○  Compositor
- ○  Apps y agentes
  ○  Resumen
+
+
 
 
 

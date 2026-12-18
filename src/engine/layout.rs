@@ -9,8 +9,8 @@ pub fn part(disk: &DiskId, n: u8) -> String {
 }
 
 /// End of a partition for sgdisk: `0` (rest of the disk) or `+<n>G`.
-pub fn end_spec(root_size_gib: Option<u64>) -> String {
-    match root_size_gib {
+pub fn end_spec(size_gib: Option<u64>) -> String {
+    match size_gib {
         None => "0".to_string(),
         Some(n) => format!("+{n}G"),
     }

@@ -101,8 +101,14 @@ setup parse2
 printf 'FLUX_USER=ana\r\nFLUX_COMPOSITORS="hyprland"\r\nFLUX_OPTIONAL_PKGS=a b\r\nUNKNOWN="x"\r\n' >"$R/etc/flux-iso/firstboot.env"
 printf 'r\n' >"$R.in"
 run --run
-assert_contains "CRLF stripped, comps" "COMP=hyprland" "$(calls_text)"
-assert_contains "unquoted value kept" "PKGS=a b" "$(calls_text)"
+assert_contains "CRLF stripped: the user is found" "install" "$(calls_text)"
+assert_contains "an old env file never preselects the compositor or the apps" $'COMP=\nPKGS=\n' "$(calls_text)"
+
+# A compositor or apps in the environment never reach Flux's installer either.
+setup inherited
+printf 'r\n' >"$R.in"
+FLUX_COMPOSITORS=sway FLUX_OPTIONAL_PKGS=glab run --run
+assert_contains "inherited values are dropped" $'COMP=\nPKGS=\n' "$(calls_text)"
 
 # --- --boot ----------------------------------------------------------------
 setup noenv
@@ -208,8 +214,7 @@ setup online
 echo >"$R.in"
 run --run
 t="$(calls_text)"
-assert_contains "run: comps" "COMP=niri" "$t"
-assert_contains "run: pkgs" "PKGS=zen-browser-bin glab" "$t"
+assert_contains "run: Flux asks for the compositor and the apps" $'COMP=\nPKGS=\n' "$t"
 assert_contains "run: no args" "ARGS=0" "$t"
 assert_eq "run: result" "done" "$(cat "$R/$res")"
 assert_eq "run: exit" 0 "$(cat "$R.rc")"

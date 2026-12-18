@@ -3,11 +3,11 @@ source: tests/wizard_disks.rs
 expression: out
 ---
  █▀▀ █   █ █ ▀▄▀   Instalador Flux OS                                                        v0.1.0
- █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  paso 4 de 9                             ◆ Simulación · sin cambios
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  paso 4 de 7                             ◆ Simulación · sin cambios
  ──────────────────────────────────────────────────────────────────────────────────────────────────
- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────────────────────────────────────────────  33%
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━─────────────────────────────────────────────────────  43%
 
- Pasos                        4/9 │ ¿En qué disco instalamos CachyOS?
+ Pasos                        4/7 │ ¿En qué disco instalamos CachyOS?
  ──────────────────────────────── │ Se borra completo. Los discos en uso no se pueden elegir.
  ●  Distribución CachyOS          │
  ●  Idioma y teclado es_AR · la-… │ ▌ ●  Samsung SSD 980 PRO 2TB
@@ -15,9 +15,9 @@ expression: out
  ▸  Disco                         │      Tiene: NTFS, FAT32
  ○  Almacenamiento                │
  ○  Usuario                       │   ○  WDC WD40EFRX-68N32N0
- ○  Compositor                    │      SATA · 3.6 TiB · ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1
- ○  Apps y agentes                │      Vacío
- ○  Resumen                       │
+ ○  Resumen                       │      SATA · 3.6 TiB · ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1
+                                  │      Vacío
+                                  │
                                   │   ○  Ultra USB 3.0
                                   │      USB · 29.8 GiB · usb-Ultra_USB_3.0_0401-0:0
                                   │      En uso: es el USB de instalación

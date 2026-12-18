@@ -153,13 +153,12 @@ fn loaded_plan_starts_at_summary_except_real_without_uefi() {
         system_disk: flux_iso::plan::DiskId("/dev/disk/by-id/x".into()),
         home_disk: None,
         root_size_gib: None,
+        home_size_gib: None,
         filesystem: flux_iso::plan::Filesystem::Btrfs,
         encrypt: false,
         bootloader: flux_iso::plan::Bootloader::SystemdBoot,
         hostname: "flux".into(),
         username: "rao".into(),
-        compositor: flux_iso::plan::Compositor::Hyprland,
-        optional_pkgs: vec![],
     };
     let mut bios = fixture_inventory();
     bios.uefi = false;

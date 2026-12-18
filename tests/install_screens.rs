@@ -94,7 +94,7 @@ fn running_screen_in_spanish() {
             &out,
             &[
                 "Simulando la instalación de CachyOS",
-                "◆ Hyprland  ·  0:42  ·  5%",
+                "◆ CachyOS  ·  0:42  ·  5%",
                 "◆ Simulación · sin cambios",
                 "Salida",
                 "Preflight checks passed.",
@@ -280,7 +280,7 @@ fn the_final_screen() {
                 "12:30",
                 "CachyOS",
                 "Samsung SSD 980 PRO 2TB",
-                "Hyprland",
+                "Usuario           adrao",
                 "Al reiniciar, sacá el USB de instalación.",
                 "Reiniciar",
                 "Salir a la terminal",

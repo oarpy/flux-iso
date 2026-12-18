@@ -25,7 +25,7 @@ $ mount --mkdir -o subvol=@log,noatime,compress=zstd /dev/disk/by-id/nvme-Samsun
 $ mount --mkdir -o subvol=@pkg,noatime,compress=zstd /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T-part2 /mnt/var/cache/pacman/pkg
 $ mount --mkdir -o subvol=@snapshots,noatime,compress=zstd /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T-part2 /mnt/.snapshots
 $ mount --mkdir -o fmask=0077,dmask=0077 /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T-part1 /mnt/boot
-$ pacstrap -K /mnt base linux linux-firmware sudo networkmanager nano man-db mkinitcpio dosfstools btrfs-progs amd-ucode nvidia-open nvidia-utils hyprland sddm cage foot git ttf-iosevka-nerd polkit
+$ pacstrap -K /mnt base linux linux-firmware sudo networkmanager nano man-db mkinitcpio dosfstools btrfs-progs amd-ucode nvidia-open nvidia-utils sddm cage foot git ttf-iosevka-nerd polkit
 ? genfstab -U /mnt
 > /mnt/etc/fstab (0644)
     | # simulated: genfstab -U /mnt
@@ -90,8 +90,6 @@ $ install -D -m 0755 /usr/share/flux-iso/firstboot/flux-firstboot /mnt/usr/local
 $ install -D -m 0644 /usr/share/flux-iso/firstboot/flux-firstboot.service /mnt/etc/systemd/system/flux-firstboot.service
 > /mnt/etc/flux-iso/firstboot.env (0644)
     | FLUX_USER=adrao
-    | FLUX_COMPOSITORS=hyprland
-    | FLUX_OPTIONAL_PKGS=""
 $ arch-chroot /mnt systemctl enable flux-firstboot.service
 ? iw dev
 $ install -D -m 0600 /var/log/flux-iso/install.log /mnt/var/log/flux-iso/install.log

@@ -1,8 +1,7 @@
 //! The wizard state machine: which screen is up, what has been chosen, and how keys move between steps.
 
 use super::screens::{
-    self, apps, compositor, confirm, disk, disk_space, distro, done, install, locale, network, storage, summary,
-    timezone, user,
+    self, confirm, disk, disk_space, distro, done, install, locale, network, storage, summary, timezone, user,
 };
 use super::theme::{RULE, Theme};
 use super::widgets::{HEADER_HEIGHT, header, key_bar, progress_bar, step_rail, too_small};
@@ -59,8 +58,6 @@ impl Screen {
                     StepId::Disk => "disk",
                     StepId::Storage => "storage",
                     StepId::User => "user",
-                    StepId::Compositor => "compositor",
-                    StepId::Apps => "apps",
                     StepId::Summary => "summary",
                 }
             ),
@@ -106,8 +103,6 @@ pub struct App {
     pub disk_space: disk_space::State,
     pub storage: storage::State,
     pub user: user::State,
-    pub compositor: compositor::State,
-    pub apps: apps::State,
     pub summary: summary::State,
     pub confirm: confirm::State,
     pub install: install::State,
@@ -146,8 +141,6 @@ impl App {
             disk_space: disk_space::State::default(),
             storage: storage::State::default(),
             user: user::State::default(),
-            compositor: compositor::State::default(),
-            apps: apps::State::default(),
             summary: summary::State::default(),
             confirm: confirm::State::default(),
             install: install::State::default(),
@@ -224,8 +217,6 @@ impl App {
             StepId::Disk => disk::enter(self),
             StepId::Storage => storage::enter(self),
             StepId::User => user::enter(self),
-            StepId::Compositor => compositor::enter(self),
-            StepId::Apps => apps::enter(self),
             StepId::Summary => {
                 // Every way into the summary ends a walk that started from it.
                 self.return_to_summary = false;
@@ -236,7 +227,11 @@ impl App {
 
     /// Enter on a valid choice: the next step, or back to the summary when editing from it.
     pub fn next(&mut self, from: StepId) {
-        let to = if self.return_to_summary { StepId::Summary } else { StepId::ALL[(from.index() + 1).min(8)] };
+        let to = if self.return_to_summary {
+            StepId::Summary
+        } else {
+            StepId::ALL[(from.index() + 1).min(StepId::COUNT - 1)]
+        };
         self.go(to);
     }
 
@@ -326,8 +321,6 @@ impl App {
                     StepId::Disk => disk::handle(self, key),
                     StepId::Storage => storage::handle(self, key),
                     StepId::User => user::handle(self, key),
-                    StepId::Compositor => compositor::handle(self, key),
-                    StepId::Apps => apps::handle(self, key),
                     _ => false,
                 };
                 if !handled {
@@ -357,7 +350,6 @@ impl App {
             Screen::DiskSpace => disk_space::typing(self),
             Screen::Step(StepId::User | StepId::Timezone | StepId::Locale) => true,
             Screen::Step(StepId::Storage) => storage::typing(self),
-            Screen::Step(StepId::Apps) => self.apps.filtering,
             _ => false,
         }
     }
@@ -402,9 +394,9 @@ impl App {
     }
 
     /// Per-step values shown in the rail beside the done steps.
-    fn rail_values(&self) -> [Option<String>; 9] {
+    fn rail_values(&self) -> [Option<String>; StepId::COUNT] {
         let d = &self.draft;
-        let mut v: [Option<String>; 9] = Default::default();
+        let mut v: [Option<String>; StepId::COUNT] = Default::default();
         v[0] = d.distro.map(|x| x.label().to_string());
         v[1] = d
             .locale
@@ -419,22 +411,19 @@ impl App {
             if d.encrypt { format!("{} · LUKS", d.filesystem.label()) } else { d.filesystem.label().to_string() }
         });
         v[5] = d.username.clone();
-        v[6] = d.compositor.map(|c| c.label().to_string());
-        v[7] = (!d.optional_pkgs.is_empty()).then(|| {
-            let n = d.optional_pkgs.len();
-            Strings::with_n(
-                if n == 1 { self.strings().apps_selected_one } else { self.strings().apps_selected_many },
-                n,
-            )
-        });
         v
     }
 
     fn draw_step(&self, step: StepId, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings) {
         let distro = self.draft.distro.map(|d| d.label()).unwrap_or("—");
-        let subtitle = format!("◆ {distro}  ·  {}", s.step_of(step.index() + 1, 9));
+        let subtitle = format!("◆ {distro}  ·  {}", s.step_of(step.index() + 1, StepId::COUNT));
         header(Rect::new(0, 0, area.width, HEADER_HEIGHT), buf, theme, s.app_title, &subtitle, self.sim_badge());
-        progress_bar(Rect::new(0, HEADER_HEIGHT, area.width, 1), buf, theme, step.index() as f32 / 9.0);
+        progress_bar(
+            Rect::new(0, HEADER_HEIGHT, area.width, 1),
+            buf,
+            theme,
+            step.index() as f32 / StepId::COUNT as f32,
+        );
         let body_y = HEADER_HEIGHT + 2;
         let body_h = area.height - body_y - 2;
         step_rail(Rect::new(0, body_y, RAIL_WIDTH, body_h), buf, theme, s, step, &self.rail_values());
@@ -462,19 +451,6 @@ impl App {
                 vec![(s.key_space, s.key_choose), ("Enter", s.key_next), ("Esc", s.key_back)]
             }
             StepId::User => vec![("Tab", s.key_next_field), ("Enter", s.key_next), ("Esc", s.key_back)],
-            StepId::Compositor => {
-                vec![("↑↓", s.key_choose), ("Enter", s.key_next), ("Esc", s.key_back), ("Tab", s.key_summary)]
-            }
-            StepId::Apps if self.apps.filtering => {
-                vec![("↑↓", s.key_move), (s.key_type, s.key_filter), ("Enter", s.key_next), ("Esc", s.key_done)]
-            }
-            StepId::Apps => vec![
-                ("↑↓", s.key_move),
-                (s.key_space, s.key_toggle),
-                ("/", s.key_search),
-                ("Enter", s.key_next),
-                ("Esc", s.key_back),
-            ],
             StepId::Summary if self.summary.buttons => {
                 vec![("←→", s.key_switch), ("Enter", s.key_accept), ("Tab", s.key_list), ("s", s.key_save_plan)]
             }
@@ -490,8 +466,6 @@ impl App {
             StepId::Disk => disk::draw(self, content, buf, theme, s),
             StepId::Storage => storage::draw(self, content, buf, theme, s),
             StepId::User => user::draw(self, content, buf, theme, s),
-            StepId::Compositor => compositor::draw(self, content, buf, theme, s),
-            StepId::Apps => apps::draw(self, content, buf, theme, s),
             StepId::Summary => summary::draw(self, content, buf, theme, s),
         }
         let bar = Rect::new(0, area.height - 1, area.width, 1);

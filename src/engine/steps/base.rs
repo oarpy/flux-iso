@@ -34,7 +34,7 @@ pub fn packages(ctx: &Ctx) -> Vec<String> {
         NvidiaSetup::CachyosChwd => list.push("chwd"),
         NvidiaSetup::None => {}
     }
-    list.extend(distro::compositor_package(plan.compositor));
+    // No compositor: Flux's installer asks for one on first boot and installs it.
     list.push("sddm");
     list.extend(distro::FIRSTBOOT_PACKAGES);
     let mut seen = std::collections::HashSet::new();
@@ -120,17 +120,10 @@ pub fn fstab(job: &mut Job) -> StepResult {
 mod tests {
     use super::*;
     use crate::engine::Facts;
-    use crate::plan::{Compositor, DiskId, Plan};
+    use crate::plan::{DiskId, Plan};
     use crate::probe::system::CpuLevel;
 
-    fn ctx(
-        distro: Distro,
-        fs: Filesystem,
-        boot: Bootloader,
-        vendor: CpuVendor,
-        comp: Compositor,
-        nv: NvidiaSetup,
-    ) -> Ctx {
+    fn ctx(distro: Distro, fs: Filesystem, boot: Bootloader, vendor: CpuVendor, nv: NvidiaSetup) -> Ctx {
         let plan = Plan {
             version: 1,
             distro,
@@ -140,13 +133,12 @@ mod tests {
             system_disk: DiskId("/dev/disk/by-id/x".into()),
             home_disk: None,
             root_size_gib: None,
+            home_size_gib: None,
             filesystem: fs,
             encrypt: false,
             bootloader: boot,
             hostname: "flux".into(),
             username: "rao".into(),
-            compositor: comp,
-            optional_pkgs: vec![],
         };
         Ctx {
             plan,
@@ -162,15 +154,8 @@ mod tests {
     }
 
     #[test]
-    fn arch_ext4_sway() {
-        let c = ctx(
-            Distro::Arch,
-            Filesystem::Ext4,
-            Bootloader::SystemdBoot,
-            CpuVendor::Intel,
-            Compositor::Sway,
-            NvidiaSetup::None,
-        );
+    fn arch_ext4() {
+        let c = ctx(Distro::Arch, Filesystem::Ext4, Bootloader::SystemdBoot, CpuVendor::Intel, NvidiaSetup::None);
         assert_eq!(
             packages(&c),
             [
@@ -185,7 +170,6 @@ mod tests {
                 "dosfstools",
                 "e2fsprogs",
                 "intel-ucode",
-                "sway",
                 "sddm",
                 "cage",
                 "foot",
@@ -197,32 +181,22 @@ mod tests {
     }
 
     #[test]
-    fn cachyos_btrfs_grub_amd_mango_chwd() {
-        let c = ctx(
-            Distro::Cachyos,
-            Filesystem::Btrfs,
-            Bootloader::Grub,
-            CpuVendor::Amd,
-            Compositor::Mango,
-            NvidiaSetup::CachyosChwd,
-        );
+    fn cachyos_btrfs_grub_amd_chwd() {
+        let c = ctx(Distro::Cachyos, Filesystem::Btrfs, Bootloader::Grub, CpuVendor::Amd, NvidiaSetup::CachyosChwd);
         let p = packages(&c);
         for want in ["btrfs-progs", "grub", "efibootmgr", "amd-ucode", "chwd", "linux-cachyos"] {
             assert!(p.iter().any(|x| x == want), "{want}");
         }
-        assert!(!p.iter().any(|x| x == "nvidia-open" || x == "mango" || x == "hyprland"));
+        assert!(!p.iter().any(|x| x == "nvidia-open"));
+        // Flux's installer installs the compositor on first boot.
+        for comp in ["hyprland", "niri", "sway", "mango", "umbriel"] {
+            assert!(!p.iter().any(|x| x == comp), "{comp}");
+        }
     }
 
     #[test]
     fn arch_open_and_other_cpu() {
-        let c = ctx(
-            Distro::Arch,
-            Filesystem::Ext4,
-            Bootloader::SystemdBoot,
-            CpuVendor::Other,
-            Compositor::Niri,
-            NvidiaSetup::ArchOpen,
-        );
+        let c = ctx(Distro::Arch, Filesystem::Ext4, Bootloader::SystemdBoot, CpuVendor::Other, NvidiaSetup::ArchOpen);
         let p = packages(&c);
         assert!(p.iter().any(|x| x == "nvidia-open") && p.iter().any(|x| x == "nvidia-utils"));
         assert!(!p.iter().any(|x| x.ends_with("-ucode")));

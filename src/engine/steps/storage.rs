@@ -108,7 +108,7 @@ pub fn partition(job: &mut Job) -> StepResult {
 
     if let Some(home) = plan.home_disk.clone() {
         wipe(job, &home)?;
-        let new = format!("--new=1:0:{}", end_spec(None));
+        let new = format!("--new=1:0:{}", end_spec(plan.home_size_gib));
         let typecode = format!("--typecode=1:{type_code}");
         job.run("sgdisk", &[&new, &typecode, "--change-name=1:home", &home.0])?;
         settle(job, &home, 1)?;

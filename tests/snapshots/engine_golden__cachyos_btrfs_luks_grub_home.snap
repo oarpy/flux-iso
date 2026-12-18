@@ -13,7 +13,7 @@ $ udevadm settle
 ? lsblk -nro PARTUUID /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1
 $ wipefs --all --force /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1
 $ sgdisk --zap-all /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1
-$ sgdisk --new=1:0:0 --typecode=1:8309 --change-name=1:home /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1
+$ sgdisk --new=1:0:+500G --typecode=1:8309 --change-name=1:home /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1
 $ partprobe /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1
 $ udevadm settle
 ? lsblk -nro TYPE /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1
@@ -91,7 +91,7 @@ $ pacman -Sy --noconfirm --needed cachyos-keyring cachyos-mirrorlist cachyos-v3-
     | [extra]
     | Include = /etc/pacman.d/mirrorlist
 $ pacman -Sy
-$ pacstrap /mnt base linux-cachyos linux-firmware sudo networkmanager nano man-db cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist cachyos-settings mkinitcpio dosfstools btrfs-progs grub efibootmgr amd-ucode chwd hyprland sddm cage foot git ttf-iosevka-nerd polkit
+$ pacstrap /mnt base linux-cachyos linux-firmware sudo networkmanager nano man-db cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist cachyos-settings mkinitcpio dosfstools btrfs-progs grub efibootmgr amd-ucode chwd sddm cage foot git ttf-iosevka-nerd polkit
 > /mnt/etc/pacman.conf (0644)
     | #
     | # /etc/pacman.conf
@@ -188,8 +188,6 @@ $ install -D -m 0755 /usr/share/flux-iso/firstboot/flux-firstboot /mnt/usr/local
 $ install -D -m 0644 /usr/share/flux-iso/firstboot/flux-firstboot.service /mnt/etc/systemd/system/flux-firstboot.service
 > /mnt/etc/flux-iso/firstboot.env (0644)
     | FLUX_USER=adrao
-    | FLUX_COMPOSITORS=hyprland
-    | FLUX_OPTIONAL_PKGS="zen-browser-bin glab"
 $ arch-chroot /mnt systemctl enable flux-firstboot.service
 ? iw dev
 > /mnt/etc/NetworkManager/system-connections/HomeNet.nmconnection (0600)

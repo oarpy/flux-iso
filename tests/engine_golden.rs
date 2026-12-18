@@ -2,7 +2,7 @@
 mod common;
 
 use flux_iso::engine::{Ctx, Facts, Secrets, simulate};
-use flux_iso::plan::{Bootloader, Compositor, DiskId, Distro, Filesystem, Plan, SecretsInput};
+use flux_iso::plan::{Bootloader, DiskId, Distro, Filesystem, Plan, SecretsInput};
 use flux_iso::probe::gpu::NvidiaSetup;
 use flux_iso::probe::system::{CpuLevel, CpuVendor};
 use std::collections::HashMap;
@@ -20,11 +20,10 @@ fn plan(
     timezone: &str,
     home: bool,
     root_size_gib: Option<u64>,
+    home_size_gib: Option<u64>,
     filesystem: Filesystem,
     encrypt: bool,
     bootloader: Bootloader,
-    compositor: Compositor,
-    optional_pkgs: &[&str],
 ) -> Plan {
     Plan {
         version: 1,
@@ -35,13 +34,12 @@ fn plan(
         system_disk: DiskId(SYS.into()),
         home_disk: home.then(|| DiskId(HOME.into())),
         root_size_gib,
+        home_size_gib,
         filesystem,
         encrypt,
         bootloader,
         hostname: "flux-pc".into(),
         username: "adrao".into(),
-        compositor,
-        optional_pkgs: optional_pkgs.iter().map(|s| s.to_string()).collect(),
     }
 }
 
@@ -83,11 +81,10 @@ fn arch() -> String {
             "UTC",
             false,
             None,
+            None,
             Filesystem::Ext4,
             false,
             Bootloader::SystemdBoot,
-            Compositor::Sway,
-            &[],
         ),
         CpuLevel::V3,
         CpuVendor::Intel,
@@ -105,11 +102,10 @@ fn cachyos_luks() -> String {
             "America/Argentina/Buenos_Aires",
             true,
             None,
+            Some(500),
             Filesystem::Btrfs,
             true,
             Bootloader::Grub,
-            Compositor::Hyprland,
-            &["zen-browser-bin", "glab"],
         ),
         CpuLevel::V3,
         CpuVendor::Amd,
@@ -127,11 +123,10 @@ fn cachyos_v4_transcript() -> String {
             "UTC",
             false,
             None,
+            None,
             Filesystem::Btrfs,
             false,
             Bootloader::SystemdBoot,
-            Compositor::Niri,
-            &[],
         ),
         CpuLevel::V4,
         CpuVendor::Intel,
@@ -149,11 +144,10 @@ fn arch_root_size() -> String {
             "UTC",
             false,
             Some(100),
+            None,
             Filesystem::Btrfs,
             false,
             Bootloader::SystemdBoot,
-            Compositor::Hyprland,
-            &[],
         ),
         CpuLevel::V3,
         CpuVendor::Amd,

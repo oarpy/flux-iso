@@ -3,7 +3,7 @@
 pub mod cachyos;
 pub mod pacman_conf;
 
-use crate::plan::{Compositor, Distro};
+use crate::plan::Distro;
 
 /// What `flux-firstboot` needs on the new system. Cage needs polkit (or the
 /// seatd service) to open its session as the new user.
@@ -41,16 +41,6 @@ pub fn host_keyring(d: Distro) -> bool {
     d == Distro::Cachyos
 }
 
-/// Compositors Flux installs at first boot have no package here.
-pub fn compositor_package(c: Compositor) -> Option<&'static str> {
-    match c {
-        Compositor::Hyprland => Some("hyprland"),
-        Compositor::Niri => Some("niri"),
-        Compositor::Sway => Some("sway"),
-        Compositor::Mango | Compositor::Umbriel => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -60,7 +50,5 @@ mod tests {
         assert_eq!(kernel(Distro::Arch), "linux");
         assert_eq!(kernel(Distro::Cachyos), "linux-cachyos");
         assert!(host_keyring(Distro::Cachyos) && !host_keyring(Distro::Arch));
-        assert_eq!(compositor_package(Compositor::Mango), None);
-        assert_eq!(compositor_package(Compositor::Sway), Some("sway"));
     }
 }

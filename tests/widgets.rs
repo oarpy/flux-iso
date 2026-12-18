@@ -25,7 +25,7 @@ fn fit_truncates_by_display_width() {
 #[test]
 fn screen_chrome_100x30() {
     let s = i18n::strings(Lang::Es);
-    let mut values: [Option<String>; 9] = Default::default();
+    let mut values: [Option<String>; StepId::COUNT] = Default::default();
     values[0] = Some("CachyOS".into());
     values[1] = Some("es_AR · latam".into());
     let out = render_to_string(
@@ -38,10 +38,10 @@ fn screen_chrome_100x30() {
                 buf,
                 &t,
                 s.app_title,
-                "◆ CachyOS  ·  paso 4 de 9",
+                "◆ CachyOS  ·  paso 4 de 7",
                 Some(s.sim_badge),
             );
-            progress_bar(Rect::new(0, 3, area.width, 1), buf, &t, 3.0 / 9.0);
+            progress_bar(Rect::new(0, 3, area.width, 1), buf, &t, 3.0 / 7.0);
             step_rail(Rect::new(0, 5, 34, 12), buf, &t, s, StepId::Disk, &values);
             key_bar(
                 Rect::new(0, area.height - 1, area.width, 1),

@@ -72,7 +72,7 @@ pub fn build_app(opts: &Options, mode: Mode, runner: &dyn Runner) -> Result<App,
         ),
         None => None,
     };
-    let inv = probe::collect(&opts.root, &opts.flux_dir, runner)
+    let inv = probe::collect(&opts.root, runner)
         .map_err(|e| Failure { message: format!("cannot read this machine: {e}"), code: EXIT_PROBE })?;
     let mut app = App::new(inv, mode, lang, loaded, opts.export_plan.clone());
     app.allow_real_install = opts.experimental_install;
@@ -151,7 +151,7 @@ pub fn start_install(
         return None;
     }
     // A disk may have been mounted (or unplugged) since the wizard looked: the engine wipes what it is told to.
-    let fresh = match probe::collect(&opts.root, &opts.flux_dir, env.runner) {
+    let fresh = match probe::collect(&opts.root, env.runner) {
         Ok(fresh) => fresh,
         Err(_) => {
             app.toast = Some(s.toast_machine_changed.to_string());

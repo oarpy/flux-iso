@@ -38,10 +38,11 @@ pub enum Problem {
     HomeSameAsSystem,
     RootTooSmall,
     RootTooLarge,
+    HomeTooSmall,
+    HomeTooLarge,
     UnknownLocale,
     UnknownKeymap,
     UnknownTimezone,
-    UnknownApp(String),
     PasswordEmpty,
     PasswordMismatch,
     PassphraseTooShort,
@@ -54,11 +55,12 @@ impl Problem {
         use Problem::*;
         match self {
             BadHostname | BadUsername | ReservedUsername | PasswordEmpty | PasswordMismatch => StepId::User,
-            DiskNotFound(_) | DiskInUse(..) | DiskExcluded(..) | HomeSameAsSystem => StepId::Disk,
+            DiskNotFound(_) | DiskInUse(..) | DiskExcluded(..) | HomeSameAsSystem | HomeTooSmall | HomeTooLarge => {
+                StepId::Disk
+            }
             RootTooSmall | RootTooLarge | PassphraseTooShort | PassphraseMismatch => StepId::Storage,
             UnknownLocale | UnknownKeymap => StepId::Locale,
             UnknownTimezone => StepId::Timezone,
-            UnknownApp(_) => StepId::Apps,
         }
     }
 }
@@ -92,6 +94,17 @@ pub fn username_problem(name: &str) -> Option<Problem> {
 }
 
 pub const MIN_ROOT_GIB: u64 = 20;
+pub const MIN_HOME_GIB: u64 = 10;
+
+/// The largest `/` a disk of `disk_gib` takes: the 1 GiB ESP and alignment come off.
+pub fn max_root_gib(disk_gib: u64) -> u64 {
+    disk_gib.saturating_sub(2)
+}
+
+/// The largest `/home` a disk of `disk_gib` takes: alignment comes off.
+pub fn max_home_gib(disk_gib: u64) -> u64 {
+    disk_gib.saturating_sub(1)
+}
 const MIN_PASSPHRASE_LEN: usize = 8;
 
 fn check_disk(id: &DiskId, inv: &Inventory, mode: &Mode, out: &mut Vec<Problem>) -> Option<u64> {
@@ -112,7 +125,7 @@ fn check_disk(id: &DiskId, inv: &Inventory, mode: &Mode, out: &mut Vec<Problem>)
     Some(disk_gib(disk))
 }
 
-fn disk_gib(d: &Disk) -> u64 {
+pub fn disk_gib(d: &Disk) -> u64 {
     d.size_bytes >> 30
 }
 
@@ -121,18 +134,27 @@ pub fn validate_plan(plan: &Plan, inv: &Inventory, mode: &Mode) -> Vec<Problem> 
     out.extend(hostname_problem(&plan.hostname));
     out.extend(username_problem(&plan.username));
     let sys_gib = check_disk(&plan.system_disk, inv, mode, &mut out);
+    let mut home_gib = None;
     if let Some(home) = &plan.home_disk {
         if *home == plan.system_disk {
             out.push(Problem::HomeSameAsSystem);
         } else {
-            check_disk(home, inv, mode, &mut out);
+            home_gib = check_disk(home, inv, mode, &mut out);
         }
     }
     if let Some(root) = plan.root_size_gib {
         if root < MIN_ROOT_GIB {
             out.push(Problem::RootTooSmall);
-        } else if sys_gib.is_some_and(|g| root > g.saturating_sub(2)) {
+        } else if sys_gib.is_some_and(|g| root > max_root_gib(g)) {
             out.push(Problem::RootTooLarge);
+        }
+    }
+    // Without a /home disk the size means nothing: /home lives on root.
+    if let Some(home) = plan.home_size_gib.filter(|_| plan.home_disk.is_some()) {
+        if home < MIN_HOME_GIB {
+            out.push(Problem::HomeTooSmall);
+        } else if home_gib.is_some_and(|g| home > max_home_gib(g)) {
+            out.push(Problem::HomeTooLarge);
         }
     }
     if !inv.locales.contains(&plan.locale) {
@@ -143,12 +165,6 @@ pub fn validate_plan(plan: &Plan, inv: &Inventory, mode: &Mode) -> Vec<Problem> 
     }
     if !inv.timezones.contains(&plan.timezone) {
         out.push(Problem::UnknownTimezone);
-    }
-    for name in &plan.optional_pkgs {
-        let known = inv.apps.categories.iter().any(|c| c.apps.iter().any(|a| &a.name == name));
-        if !known {
-            out.push(Problem::UnknownApp(name.clone()));
-        }
     }
     out
 }
@@ -187,8 +203,7 @@ pub fn passphrase_problems(encrypt: bool, s: &SecretsInput) -> Vec<Problem> {
 mod tests {
     use super::*;
     use crate::mode::SimReason;
-    use crate::plan::{Bootloader, Compositor, Distro, Filesystem};
-    use crate::probe::catalogs::{App, AppCatalog, AppCategory};
+    use crate::plan::{Bootloader, Distro, Filesystem};
     use crate::probe::system::CpuLevel;
     use std::path::PathBuf;
 
@@ -226,13 +241,6 @@ mod tests {
             keymaps: vec!["es".into()],
             timezones: vec!["Europe/Madrid".into()],
             zone_by_country: Default::default(),
-            apps: AppCatalog {
-                categories: vec![AppCategory {
-                    id: "web".into(),
-                    label: "Web".into(),
-                    apps: vec![App { name: "firefox".into(), label: "Firefox".into(), aur: false }],
-                }],
-            },
         }
     }
 
@@ -246,13 +254,12 @@ mod tests {
             system_disk: DiskId("sys".into()),
             home_disk: None,
             root_size_gib: None,
+            home_size_gib: None,
             filesystem: Filesystem::Btrfs,
             encrypt: false,
             bootloader: Bootloader::SystemdBoot,
             hostname: "flux-pc".into(),
             username: "adrao".into(),
-            compositor: Compositor::Hyprland,
-            optional_pkgs: vec!["firefox".into()],
         }
     }
 
@@ -376,21 +383,27 @@ mod tests {
     }
 
     #[test]
+    fn home_size_bounds() {
+        let mut p = plan();
+        p.home_size_gib = Some(5);
+        assert_eq!(check(&p), vec![], "no /home disk: the size is ignored");
+        p.home_disk = Some(DiskId("home".into()));
+        assert_eq!(check(&p), vec![Problem::HomeTooSmall]);
+        p.home_size_gib = Some(10);
+        assert_eq!(check(&p), vec![]);
+        p.home_size_gib = Some(199);
+        assert_eq!(check(&p), vec![]);
+        p.home_size_gib = Some(200);
+        assert_eq!(check(&p), vec![Problem::HomeTooLarge]);
+    }
+
+    #[test]
     fn unknown_catalog_entries() {
         let mut p = plan();
         p.locale = "xx".into();
         p.keymap = "xx".into();
         p.timezone = "xx".into();
-        p.optional_pkgs = vec!["firefox".into(), "nope".into()];
-        assert_eq!(
-            check(&p),
-            vec![
-                Problem::UnknownLocale,
-                Problem::UnknownKeymap,
-                Problem::UnknownTimezone,
-                Problem::UnknownApp("nope".into())
-            ]
-        );
+        assert_eq!(check(&p), vec![Problem::UnknownLocale, Problem::UnknownKeymap, Problem::UnknownTimezone]);
     }
 
     fn secrets(pw: &str, pw2: &str, pp: &str, pp2: &str) -> SecretsInput {
@@ -429,11 +442,12 @@ mod tests {
         assert_eq!(Problem::ReservedUsername.step(), StepId::User);
         assert_eq!(Problem::PasswordEmpty.step(), StepId::User);
         assert_eq!(Problem::PasswordMismatch.step(), StepId::User);
-        assert_eq!(Problem::UnknownApp("x".into()).step(), StepId::Apps);
         assert_eq!(Problem::DiskInUse(d(), InUse::Swap).step(), StepId::Disk);
         assert_eq!(Problem::DiskNotFound(d()).step(), StepId::Disk);
         assert_eq!(Problem::DiskExcluded(d(), Excluded::TooSmall).step(), StepId::Disk);
         assert_eq!(Problem::HomeSameAsSystem.step(), StepId::Disk);
+        assert_eq!(Problem::HomeTooSmall.step(), StepId::Disk);
+        assert_eq!(Problem::HomeTooLarge.step(), StepId::Disk);
         assert_eq!(Problem::RootTooSmall.step(), StepId::Storage);
         assert_eq!(Problem::RootTooLarge.step(), StepId::Storage);
         assert_eq!(Problem::PassphraseTooShort.step(), StepId::Storage);

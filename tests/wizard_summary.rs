@@ -6,7 +6,7 @@ use common::render::render_to_string;
 use flux_iso::i18n::Lang;
 use flux_iso::mode::{Mode, SimReason};
 use flux_iso::plan::validate::validate_plan;
-use flux_iso::plan::{Bootloader, Compositor, DiskId, Distro, Filesystem, Plan, StepId};
+use flux_iso::plan::{Bootloader, DiskId, Distro, Filesystem, Plan, StepId};
 use flux_iso::probe::Inventory;
 use flux_iso::probe::gpu::NvidiaStatus;
 use flux_iso::ui::app::{App, Outcome, Screen};
@@ -23,8 +23,7 @@ const SATA: &str = "WDC WD40EFRX-68N32N0";
 
 const WALK: &str = "enter enter es_AR enter tab la-latin1 enter Buenos enter enter down space down enter \
     down left down correct space horse down correct space horse enter \
-    bs bs bs bs flux-pc tab adrao tab hunter22 tab hunter22 enter enter \
-    / claude esc space / zen esc space / glab esc space enter";
+    bs bs bs bs flux-pc tab adrao tab hunter22 tab hunter22 enter";
 
 fn walked(export_to: Option<PathBuf>) -> App {
     let mut a = App::new(fixture_inventory(), SIM, Lang::Es, None, export_to);
@@ -48,13 +47,12 @@ fn plan(inv: &Inventory) -> Plan {
         system_disk: disk_id(inv, NVME),
         home_disk: Some(disk_id(inv, SATA)),
         root_size_gib: None,
+        home_size_gib: None,
         filesystem: Filesystem::Btrfs,
         encrypt: false,
         bootloader: Bootloader::SystemdBoot,
         hostname: "flux-pc".into(),
         username: "adrao".into(),
-        compositor: Compositor::Hyprland,
-        optional_pkgs: vec!["glab".into()],
     }
 }
 
@@ -99,8 +97,6 @@ fn full_walk_ends_on_a_summary_with_one_row_per_step() {
         "/home",
         "btrfs · cifrado LUKS2 · systemd-boot",
         "adrao @ flux-pc",
-        "Hyprland",
-        "Claude Code, Zen Browser, GitLab CLI (glab)",
         "Instalar",
         "Guardar plan",
         "Salir",
@@ -108,6 +104,8 @@ fn full_walk_ends_on_a_summary_with_one_row_per_step() {
         assert!(out.contains(needle), "missing {needle:?} in\n{out}");
     }
     assert!(out.contains(NVME) && out.contains(SATA));
+    // Flux's own installer asks for the compositor and the apps on first boot.
+    assert!(!out.contains("Compositor") && !out.contains("Apps"), "{out}");
     assert_eq!(color_of(&mut a, "(se borra entero)"), Some(rgb(DANGER)));
     insta::assert_snapshot!(out);
 }
@@ -115,26 +113,26 @@ fn full_walk_ends_on_a_summary_with_one_row_per_step() {
 #[test]
 fn enter_on_a_row_edits_that_step_and_comes_back() {
     let mut a = walked(None);
-    press(&mut a, "down down down down down down down enter");
-    assert_eq!(a.screen, Screen::Step(StepId::Compositor));
+    press(&mut a, "down down down down down enter");
+    assert_eq!(a.screen, Screen::Step(StepId::Storage));
     assert!(a.return_to_summary);
-    press(&mut a, "down enter");
+    press(&mut a, "space enter");
     assert_eq!(a.screen, Screen::Step(StepId::Summary));
-    assert_eq!(a.draft.compositor, Some(Compositor::Niri));
+    assert_eq!(a.draft.filesystem, Filesystem::Ext4);
     assert!(!a.return_to_summary);
-    assert!(render(&mut a).contains("Niri"));
+    assert!(render(&mut a).contains("ext4 · cifrado LUKS2"));
 }
 
 #[test]
 fn esc_on_a_step_opened_from_the_summary_returns_to_it() {
     let mut a = walked(None);
-    press(&mut a, "down down down down down down down enter");
-    assert_eq!(a.screen, Screen::Step(StepId::Compositor));
+    press(&mut a, "down down down down down enter");
+    assert_eq!(a.screen, Screen::Step(StepId::Storage));
     press(&mut a, "esc");
     assert_eq!(a.screen, Screen::Step(StepId::Summary));
     assert!(!a.return_to_summary);
     // The first step too: Esc there would ask to quit on a normal walk.
-    press(&mut a, "up up up up up up up enter");
+    press(&mut a, "up up up up up enter");
     assert_eq!(a.screen, Screen::Step(StepId::Distro));
     press(&mut a, "esc");
     assert_eq!(a.screen, Screen::Step(StepId::Summary));
@@ -167,15 +165,21 @@ fn a_disk_missing_from_the_inventory_is_shown_and_blocks_install() {
 }
 
 #[test]
-fn an_app_gone_from_the_catalog_is_shown_and_blocks_install() {
+fn the_home_size_is_shown_and_checked_against_its_disk() {
     let inv = fixture_inventory();
     let mut p = plan(&inv);
-    p.optional_pkgs = vec!["ghost-app".into()];
+    p.home_size_gib = Some(500);
+    let mut a = loaded(p.clone(), SIM, None);
+    a.secrets.password = "hunter22".into();
+    a.secrets.password_again = "hunter22".into();
+    assert!(render(&mut a).contains("/home 500 GiB"));
+    // The SATA disk has 3.6 TiB.
+    p.home_size_gib = Some(10_000);
     let mut a = loaded(p, SIM, None);
     a.secrets.password = "hunter22".into();
     a.secrets.password_again = "hunter22".into();
     let out = render(&mut a);
-    assert!(out.contains("ghost-app") && out.contains("ya no está en el catálogo"), "{out}");
+    assert!(out.contains("/home es más grande que su disco"), "{out}");
     press(&mut a, "tab enter");
     assert_eq!(a.screen, Screen::Step(StepId::Summary));
 }
@@ -323,12 +327,12 @@ fn ctrl_c_quits_from_every_screen() {
 #[test]
 fn a_pasted_line_is_text_never_enter() {
     let mut a = walked(None);
-    press(&mut a, "down down down down down down down enter");
-    assert_eq!(a.screen, Screen::Step(StepId::Compositor));
+    press(&mut a, "enter");
+    assert_eq!(a.screen, Screen::Step(StepId::Distro));
     // Not a text screen: ignored.
-    a.paste("Niri\n");
-    assert_eq!(a.screen, Screen::Step(StepId::Compositor));
-    press(&mut a, "esc up enter");
+    a.paste("Arch\n");
+    assert_eq!(a.screen, Screen::Step(StepId::Distro));
+    press(&mut a, "esc down down down down down down enter");
     assert_eq!(a.screen, Screen::Step(StepId::User));
     press(&mut a, "tab bs bs bs bs bs");
     a.paste("new\r\nuser\n");
@@ -379,7 +383,7 @@ fn gpu_row_follows_the_distro_and_the_probe() {
     assert!(out.contains("GPU"), "{out}");
     assert!(out.contains("NVIDIA GeForce RTX 3050 Mobile · driver"), "{out}");
     assert!(out.contains("nvidia-open (chwd)"), "{out}");
-    assert!(out.find("Apps").unwrap() < out.find("GPU").unwrap());
+    assert!(out.find("adrao @ flux-pc").unwrap() < out.find("GPU").unwrap());
 
     let mut arch = plan(&fixture_inventory());
     arch.distro = Distro::Arch;

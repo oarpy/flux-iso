@@ -3,11 +3,11 @@ source: tests/wizard_disks.rs
 expression: "render_to_string(|f| a.draw(f), 80, 24)"
 ---
  █▀▀ █   █ █ ▀▄▀   Instalador Flux OS                                    v0.1.0
- █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  paso 5 de 9         ◆ Simulación · sin cambios
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  paso 5 de 7         ◆ Simulación · sin cambios
  ──────────────────────────────────────────────────────────────────────────────
- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━─────────────────────────────────────────  44%
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━───────────────────────────────  57%
 
- Pasos                        5/9 │ Almacenamiento
+ Pasos                        5/7 │ Almacenamiento
  ──────────────────────────────── │ Si no sabés qué elegir, dejá lo que viene…
  ●  Distribución CachyOS          │
  ●  Idioma y teclado es_AR · la-… │  SISTEMA DE ARCHIVOS
@@ -15,9 +15,9 @@ expression: "render_to_string(|f| a.draw(f), 80, 24)"
  ●  Disco Samsung SSD 980 PRO 2TB │   ○  ext4     clásico y simple
  ▸  Almacenamiento Btrfs · LUKS   │
  ○  Usuario                       │  CIFRADO
- ○  Compositor                    │   ◉ Cifrar con LUKS2   ○ Sin cifrar
- ○  Apps y agentes                │   Passphrase  › •••
- ○  Resumen                       │    ✗ mínimo 8 caracteres
+ ○  Resumen                       │   ◉ Cifrar con LUKS2   ○ Sin cifrar
+                                  │   Passphrase  › •••
+                                  │    ✗ mínimo 8 caracteres
                                   │ ▌ Repetir     › •••▏
                                   │    Se pide en cada arranque; si la perdés,
                                   │    no hay recuperación.

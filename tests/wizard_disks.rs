@@ -202,6 +202,60 @@ fn custom_root_size_is_checked() {
 }
 
 #[test]
+fn a_home_disk_gets_its_own_size() {
+    let mut a = at_disk(fixture_inventory(), SIM);
+    press(&mut a, "enter");
+    assert!(!render(&mut a).contains("Elegir tamaño de /home"), "no /home disk, no /home size");
+    press(&mut a, "down space");
+    let out = render(&mut a);
+    assert!(out.contains(&format!("/ en {NVME}")) && out.contains(&format!("/home en {SATA}")), "{out}");
+    assert!(out.contains("Elegir tamaño de /home"), "{out}");
+    // Home disk rows, the size of /, then the size of /home.
+    press(&mut a, "down down right 5");
+    let out = render(&mut a);
+    assert!(out.contains("Tamaño de /home") && out.contains("Mínimo 10 GiB"), "{out}");
+    press(&mut a, "enter");
+    assert_eq!(a.screen, Screen::DiskSpace, "a /home under the minimum blocks Enter");
+    press(&mut a, "999999");
+    assert!(render(&mut a).contains("Máximo 3725 GiB para este disco"));
+    press(&mut a, "enter");
+    assert_eq!(a.screen, Screen::DiskSpace);
+    press(&mut a, "bs bs bs bs bs bs bs 500");
+    let out = render(&mut a);
+    assert!(out.contains("/home 500 GiB · libre"), "{out}");
+    assert!(out.contains("/ 1.8 TiB · EFI 1 GiB"), "the system disk keeps its line: {out}");
+    insta::assert_snapshot!(out);
+    press(&mut a, "enter");
+    assert_eq!(a.screen, Screen::Step(StepId::Storage));
+    assert_eq!(a.draft.home_disk, Some(disk_id(&a.inv, SATA)));
+    assert_eq!(a.draft.home_size_gib, Some(500));
+    assert_eq!(a.draft.root_size_gib, None);
+    // Coming back shows the size as it was chosen.
+    press(&mut a, "esc enter");
+    assert!(render(&mut a).contains("500"));
+}
+
+#[test]
+fn root_and_home_sizes_are_set_together() {
+    let mut a = at_disk(fixture_inventory(), SIM);
+    press(&mut a, "enter down space down right 100 down down right 800 enter");
+    assert_eq!(a.screen, Screen::Step(StepId::Storage));
+    assert_eq!(a.draft.root_size_gib, Some(100));
+    assert_eq!(a.draft.home_size_gib, Some(800));
+}
+
+#[test]
+fn dropping_the_home_disk_drops_its_size() {
+    let mut a = at_disk(fixture_inventory(), SIM);
+    press(&mut a, "enter down space down down right 500 enter");
+    assert_eq!(a.draft.home_size_gib, Some(500));
+    press(&mut a, "esc enter up space enter");
+    assert_eq!(a.screen, Screen::Step(StepId::Storage));
+    assert!(a.draft.home_disk.is_none());
+    assert_eq!(a.draft.home_size_gib, None);
+}
+
+#[test]
 fn esc_goes_back_one_screen_at_a_time() {
     let mut a = at_disk(fixture_inventory(), SIM);
     press(&mut a, "enter esc");
@@ -414,11 +468,14 @@ fn layout_line_says_what_happens_to_the_rest_of_the_disk() {
     press(&mut a, "up space");
     let out = render(&mut a);
     assert!(out.contains("/home 3.6 TiB"), "{out}");
+    // At 80x24 the screen scrolls to the focused size, with what is left of its disk.
+    press(&mut a, "down");
     let narrow = render_to_string(|f| a.draw(f), 80, 24);
-    assert!(
-        narrow.contains("libre 1.6 TiB") && narrow.contains("/home 3.6 TiB") && narrow.contains("EFI 1 GiB"),
-        "{narrow}"
-    );
+    assert!(narrow.contains("GiB") && !narrow.contains("G…"), "{narrow}");
+    assert!(narrow.contains("libre 1.6 TiB") && narrow.contains("EFI 1 GiB"), "{narrow}");
+    press(&mut a, "down down");
+    let narrow = render_to_string(|f| a.draw(f), 80, 24);
+    assert!(narrow.contains("/home 3.6 TiB"), "{narrow}");
 }
 
 #[test]

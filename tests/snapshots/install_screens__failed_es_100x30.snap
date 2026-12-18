@@ -3,7 +3,7 @@ source: tests/install_screens.rs
 expression: out
 ---
  █▀▀ █   █ █ ▀▄▀   Simulando la instalación de CachyOS                                       v0.1.0
- █▀  █▄▄ █▄█ ▄▀▄   ◆ Hyprland  ·  0:42  ·  35%                           ◆ Simulación · sin cambios
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  0:42  ·  35%                            ◆ Simulación · sin cambios
  ──────────────────────────────────────────────────────────────────────────────────────────────────
  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━────────────────────────────────────────────────────────────  35%
 

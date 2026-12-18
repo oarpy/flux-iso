@@ -12,7 +12,6 @@ pub mod disks;
 pub mod gpu;
 pub mod system;
 
-use catalogs::AppCatalog;
 use disks::Disk;
 use gpu::NvidiaStatus;
 use system::{CpuLevel, CpuVendor};
@@ -33,19 +32,15 @@ pub struct Inventory {
     pub timezones: Vec<String>,
     /// Country code → first zone of that country in `zone1970.tab`.
     pub zone_by_country: BTreeMap<String, String>,
-    pub apps: AppCatalog,
 }
 
 fn read(root: &Path, rel: &str) -> String {
     std::fs::read_to_string(root.join(rel)).unwrap_or_default()
 }
 
-/// Everything the wizard shows about the machine. Disks and the app catalog are required; hardware facts degrade.
-pub fn collect(root: &Path, flux_dir: &Path, runner: &dyn Runner) -> Result<Inventory, String> {
+/// Everything the wizard shows about the machine. Disks are required; hardware facts degrade.
+pub fn collect(root: &Path, runner: &dyn Runner) -> Result<Inventory, String> {
     let disks = disks::collect(runner, root)?;
-    let catalog_path = flux_dir.join("install/optional-packages.json");
-    let catalog = std::fs::read_to_string(&catalog_path).map_err(|e| format!("{}: {e}", catalog_path.display()))?;
-    let apps = catalogs::apps(&catalog)?;
 
     let cpuinfo = read(root, "proc/cpuinfo");
     let ldso = root.join("lib/ld-linux-x86-64.so.2");
@@ -68,7 +63,6 @@ pub fn collect(root: &Path, flux_dir: &Path, runner: &dyn Runner) -> Result<Inve
         keymaps: catalogs::keymaps(&root.join("usr/share/kbd/keymaps")),
         timezones: catalogs::timezones(&zone_tab),
         zone_by_country: catalogs::zone_by_country(&zone_tab),
-        apps,
     })
 }
 

@@ -1,0 +1,34 @@
+---
+source: tests/wizard_disks.rs
+expression: out
+---
+ █▀▀ █   █ █ ▀▄▀   Instalador Flux OS                                                        v0.1.0
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  paso 4 de 7                             ◆ Simulación · sin cambios
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━─────────────────────────────────────────────────────  43%
+
+ Pasos                        4/7 │ ¿/home en otro disco?
+ ──────────────────────────────── │ Opcional: el sistema en un disco y tus archivos en otro.
+ ●  Distribución CachyOS          │
+ ●  Idioma y teclado es_AR · la-… │   ○  No, todo en Samsung SSD 980 PRO 2TB
+ ●  Zona horaria America/Argenti… │      Más simple
+ ▸  Disco Samsung SSD 980 PRO 2TB │
+ ●  Almacenamiento Btrfs          │   ●  Sí, /home en WDC WD40EFRX-68N32N0
+ ○  Usuario                       │      Ese disco también se borra entero
+ ○  Resumen                       │      3.6 TiB · Vacío
+                                  │
+                                  │  TAMAÑOS
+                                  │   / en Samsung SSD 980 PRO 2TB
+                                  │   ◉ Usar todo el espacio   ○ Elegir tamaño de /
+                                  │   /home en WDC WD40EFRX-68N32N0
+                                  │ ▌ ○ Usar todo el espacio   ◉ Elegir tamaño de /home
+                                  │  Tamaño de /home  › 500              GiB
+                                  │
+                                  │
+                                  │   / 1.8 TiB · EFI 1 GiB
+                                  │   /home 500 GiB · libre 3.2 TiB
+                                  │
+                                  │
+                                  │
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ Espacio Elegir   Enter Siguiente   Esc Atrás                            ◆ Simulación · sin cambios

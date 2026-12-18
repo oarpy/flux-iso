@@ -106,6 +106,7 @@ pub fn handle(app: &mut App, key: KeyEvent) -> bool {
             }
             if app.draft.home_disk.as_ref() == Some(&id) {
                 app.draft.home_disk = None;
+                app.draft.home_size_gib = None;
             }
             app.draft.system_disk = Some(id);
             super::disk_space::enter(app);

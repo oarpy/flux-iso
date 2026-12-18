@@ -198,8 +198,8 @@ pub struct Chrome<'a> {
 
 /// Header, progress bar and footer shared by the three screens; returns the body.
 pub fn chrome(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, c: &Chrome) -> Rect {
-    let compositor = app.draft.compositor.map(|c| c.label()).unwrap_or("—");
-    let subtitle = format!("◆ {compositor}  ·  {}  ·  {}%", mmss(c.clock), (c.ratio * 100.0).round() as u32);
+    let distro = app.draft.distro.map(|d| d.label()).unwrap_or("—");
+    let subtitle = format!("◆ {distro}  ·  {}  ·  {}%", mmss(c.clock), (c.ratio * 100.0).round() as u32);
     header(Rect::new(0, 0, area.width, HEADER_HEIGHT), buf, theme, c.title, &subtitle, app.sim_badge());
     progress_bar(Rect::new(0, HEADER_HEIGHT, area.width, 1), buf, theme, c.ratio);
     for x in 1..area.width - 1 {

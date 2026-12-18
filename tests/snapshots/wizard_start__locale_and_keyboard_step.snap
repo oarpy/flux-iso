@@ -3,11 +3,11 @@ source: tests/wizard_start.rs
 expression: out
 ---
  █▀▀ █   █ █ ▀▄▀   Flux OS installer                                                         v0.1.0
- █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  step 2 of 9                              ◆ Simulation · no changes
+ █▀  █▄▄ █▄█ ▄▀▄   ◆ CachyOS  ·  step 2 of 7                              ◆ Simulation · no changes
  ──────────────────────────────────────────────────────────────────────────────────────────────────
- ━━━━━━━━━━───────────────────────────────────────────────────────────────────────────────────  11%
+ ━━━━━━━━━━━━━────────────────────────────────────────────────────────────────────────────────  14%
 
- Steps                        2/9 │ Language & keyboard
+ Steps                        2/7 │ Language & keyboard
  ──────────────────────────────── │ System language and keyboard. Try typing below.
  ●  Distribution CachyOS          │
  ▸  Language & keyboard           │ LANGUAGE
@@ -15,9 +15,9 @@ expression: out
  ○  Disk                          │ ▌ ●  Español (Argentina)                          es_AR.UTF-8
  ○  Storage                       │
  ○  User                          │
- ○  Compositor                    │
- ○  Apps & agents                 │
  ○  Summary                       │
+                                  │
+                                  │
                                   │ KEYBOARD
                                   │  ⌕                                                     3 of 3
                                   │ ▌ ○  es

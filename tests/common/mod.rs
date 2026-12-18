@@ -87,13 +87,13 @@ pub const LSBLK_TWO_DISKS: &str = include_str!("../fixtures/lsblk-two-disks-usb.
 /// The inventory of `tests/fixtures` (three disks, UEFI, online, x86-64-v3, es_AR / la-latin1).
 pub fn fixture_inventory() -> flux_iso::probe::Inventory {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    flux_iso::probe::collect(&dir.join("root"), &dir.join("flux"), &fixture_runner(LSBLK_TWO_DISKS)).unwrap()
+    flux_iso::probe::collect(&dir.join("root"), &fixture_runner(LSBLK_TWO_DISKS)).unwrap()
 }
 
 /// CachyOS, `es_AR.UTF-8` / `la-latin1`, Buenos Aires, the NVMe as system disk and the SATA disk for `/home`,
-/// btrfs on LUKS, systemd-boot, `flux-pc` / `adrao`, Hyprland and one app of the catalog.
+/// btrfs on LUKS, systemd-boot, `flux-pc` / `adrao`.
 pub fn fixture_plan() -> flux_iso::plan::Plan {
-    use flux_iso::plan::{Bootloader, Compositor, Distro, Filesystem, Plan};
+    use flux_iso::plan::{Bootloader, Distro, Filesystem, Plan};
     let inv = fixture_inventory();
     let disk = |model: &str| inv.disks.iter().find(|d| d.model == model).unwrap().id.clone();
     Plan {
@@ -105,12 +105,11 @@ pub fn fixture_plan() -> flux_iso::plan::Plan {
         system_disk: disk("Samsung SSD 980 PRO 2TB"),
         home_disk: Some(disk("WDC WD40EFRX-68N32N0")),
         root_size_gib: None,
+        home_size_gib: None,
         filesystem: Filesystem::Btrfs,
         encrypt: true,
         bootloader: Bootloader::SystemdBoot,
         hostname: "flux-pc".into(),
         username: "adrao".into(),
-        compositor: Compositor::Hyprland,
-        optional_pkgs: vec!["glab".into()],
     }
 }

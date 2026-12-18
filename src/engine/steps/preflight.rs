@@ -121,7 +121,7 @@ pub fn run(job: &mut Job) -> StepResult {
 mod tests {
     use super::*;
     use crate::engine::{Ctx, Facts};
-    use crate::plan::{Bootloader, Compositor, DiskId, Plan};
+    use crate::plan::{Bootloader, DiskId, Plan};
     use crate::probe::gpu::NvidiaSetup;
     use crate::probe::system::{CpuLevel, CpuVendor};
 
@@ -135,13 +135,12 @@ mod tests {
             system_disk: DiskId("/dev/disk/by-id/sys".into()),
             home_disk: None,
             root_size_gib: None,
+            home_size_gib: None,
             filesystem: fs,
             encrypt,
             bootloader: Bootloader::SystemdBoot,
             hostname: "h".into(),
             username: "u".into(),
-            compositor: Compositor::Hyprland,
-            optional_pkgs: vec![],
         };
         Ctx {
             plan,

@@ -1,13 +1,13 @@
-//! Step 4, second half: `/home` on another disk, and the size of `/`.
+//! Step 4, second half: `/home` on another disk, the size of `/` and, with a `/home` disk, the size of `/home`.
 
 use super::disk::{contents_line, title};
 use super::{radio_row, size_label, text, toggle_row};
 use crate::i18n::Strings;
-use crate::plan::validate::{MIN_ROOT_GIB, Problem};
+use crate::plan::validate::{MIN_HOME_GIB, MIN_ROOT_GIB, Problem, disk_gib, max_home_gib, max_root_gib};
 use crate::plan::{DiskId, StepId};
 use crate::probe::disks::{Availability, Disk};
 use crate::ui::app::App;
-use crate::ui::theme::{DANGER, DIM, MUTED, Theme, VIOLET};
+use crate::ui::theme::{CYAN, DANGER, DIM, MUTED, Theme, VIOLET};
 use crate::ui::widgets::TextInput;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -19,18 +19,40 @@ pub struct State {
     pub cursor: usize,
     /// "Choose the size of /" instead of "Use all the space".
     pub custom: bool,
-    /// GiB as typed.
+    /// GiB of `/` as typed.
     pub input: String,
+    /// "Choose the size of /home" instead of "Use all the space" (only with a `/home` disk).
+    pub home_custom: bool,
+    /// GiB of `/home` as typed.
+    pub home_input: String,
     /// The `/home` disk as it was when the screen was entered; Esc puts it back.
     pub entry_home: Option<DiskId>,
+}
+
+/// Which partition a size row is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Root,
+    Home,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stop {
     /// 0 = keep everything on the system disk, `n` = `/home` on `candidates[n - 1]`.
     Home(usize),
-    Size,
-    SizeInput,
+    /// The "all the space / choose the size" toggle of a partition.
+    Size(Part),
+    /// The typed size of a partition.
+    SizeInput(Part),
+}
+
+impl Stop {
+    fn part(self) -> Option<Part> {
+        match self {
+            Stop::Home(_) => None,
+            Stop::Size(p) | Stop::SizeInput(p) => Some(p),
+        }
+    }
 }
 
 /// Other disks that can take `/home`: free ones only (a busy disk is never offered).
@@ -46,16 +68,53 @@ fn system_disk(app: &App) -> Option<&Disk> {
     app.inv.disks.iter().find(|d| Some(&d.id) == app.draft.system_disk.as_ref())
 }
 
+/// The chosen `/home` disk, when it is one of the candidates.
+fn home_disk(app: &App) -> Option<&Disk> {
+    candidates(app).get(home_index(app).wrapping_sub(1)).copied()
+}
+
+fn custom(app: &App, part: Part) -> bool {
+    match part {
+        Part::Root => app.disk_space.custom,
+        Part::Home => app.disk_space.home_custom,
+    }
+}
+
+fn input(app: &App, part: Part) -> &str {
+    match part {
+        Part::Root => &app.disk_space.input,
+        Part::Home => &app.disk_space.home_input,
+    }
+}
+
+fn input_mut(app: &mut App, part: Part) -> &mut String {
+    match part {
+        Part::Root => &mut app.disk_space.input,
+        Part::Home => &mut app.disk_space.home_input,
+    }
+}
+
 fn stops(app: &App) -> Vec<Stop> {
     let mut out = Vec::new();
     if !candidates(app).is_empty() {
         out.extend((0..=candidates(app).len()).map(Stop::Home));
     }
-    out.push(Stop::Size);
-    if app.disk_space.custom {
-        out.push(Stop::SizeInput);
+    let mut parts = vec![Part::Root];
+    if home_disk(app).is_some() {
+        parts.push(Part::Home);
+    }
+    for part in parts {
+        out.push(Stop::Size(part));
+        if custom(app, part) {
+            out.push(Stop::SizeInput(part));
+        }
     }
     out
+}
+
+fn focused(app: &App) -> Stop {
+    let stops = stops(app);
+    stops[app.disk_space.cursor.min(stops.len() - 1)]
 }
 
 /// The home option the draft currently stands for.
@@ -65,66 +124,97 @@ fn home_index(app: &App) -> usize {
 
 /// The size field takes typed or pasted digits.
 pub fn typing(app: &App) -> bool {
-    let stops = stops(app);
-    app.disk_space.custom && !matches!(stops[app.disk_space.cursor.min(stops.len() - 1)], Stop::Home(_))
+    focused(app).part().is_some_and(|p| custom(app, p))
 }
 
 pub fn enter(app: &mut App) {
     if home_index(app) == 0 {
         app.draft.home_disk = None;
     }
-    let custom = app.draft.root_size_gib.is_some();
-    let input = app.draft.root_size_gib.map(|n| n.to_string()).unwrap_or_default();
-    app.disk_space = State { cursor: 0, custom, input, entry_home: app.draft.home_disk.clone() };
+    let d = &app.draft;
+    app.disk_space = State {
+        cursor: 0,
+        custom: d.root_size_gib.is_some(),
+        input: d.root_size_gib.map(|n| n.to_string()).unwrap_or_default(),
+        home_custom: d.home_size_gib.is_some(),
+        home_input: d.home_size_gib.map(|n| n.to_string()).unwrap_or_default(),
+        entry_home: d.home_disk.clone(),
+    };
     app.disk_space.cursor = if candidates(app).is_empty() { 0 } else { home_index(app) };
 }
 
-/// The typed size, or what is wrong with it (`None` while nothing is typed).
-fn root_size(app: &App) -> Result<u64, Option<Problem>> {
-    let Ok(n) = app.disk_space.input.parse::<u64>() else { return Err(None) };
-    let max = system_disk(app).map_or(u64::MAX, |d| (d.size_bytes >> 30).saturating_sub(2));
-    if n < MIN_ROOT_GIB {
-        Err(Some(Problem::RootTooSmall))
-    } else if n > max {
-        Err(Some(Problem::RootTooLarge))
+/// The largest size `part` can have, from its disk.
+fn max_size(app: &App, part: Part) -> u64 {
+    match part {
+        Part::Root => system_disk(app).map_or(u64::MAX, |d| max_root_gib(disk_gib(d))),
+        Part::Home => home_disk(app).map_or(u64::MAX, |d| max_home_gib(disk_gib(d))),
+    }
+}
+
+/// The typed size of `part`, or what is wrong with it (`None` while nothing is typed).
+fn typed_size(app: &App, part: Part) -> Result<u64, Option<Problem>> {
+    let Ok(n) = input(app, part).parse::<u64>() else { return Err(None) };
+    let (min, small, large) = match part {
+        Part::Root => (MIN_ROOT_GIB, Problem::RootTooSmall, Problem::RootTooLarge),
+        Part::Home => (MIN_HOME_GIB, Problem::HomeTooSmall, Problem::HomeTooLarge),
+    };
+    if n < min {
+        Err(Some(small))
+    } else if n > max_size(app, part) {
+        Err(Some(large))
     } else {
         Ok(n)
     }
 }
 
+/// The size to store for `part`: `None` for all the space, or the typed size (`Err` when it is not valid).
+fn chosen_size(app: &App, part: Part) -> Result<Option<u64>, ()> {
+    if custom(app, part) { typed_size(app, part).map(Some).map_err(|_| ()) } else { Ok(None) }
+}
+
 pub fn handle(app: &mut App, key: KeyEvent) -> bool {
-    let stops = stops(app);
-    let here = stops[app.disk_space.cursor.min(stops.len() - 1)];
+    let here = focused(app);
     match key.code {
         // Moving only moves the focus: choosing a /home disk (a disk to erase) is Space or Left/Right; Enter only advances.
         KeyCode::Up | KeyCode::Down => {
-            super::move_cursor(&mut app.disk_space.cursor, stops.len(), key);
+            let len = stops(app).len();
+            super::move_cursor(&mut app.disk_space.cursor, len, key);
         }
         KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') if let Stop::Home(i) = here => {
             app.draft.home_disk = i.checked_sub(1).map(|n| candidates(app)[n].id.clone());
         }
-        KeyCode::Left | KeyCode::Right if !matches!(here, Stop::Home(_)) => {
-            app.disk_space.custom = key.code == KeyCode::Right;
+        KeyCode::Left | KeyCode::Right if let Some(part) = here.part() => {
+            let on = key.code == KeyCode::Right;
+            match part {
+                Part::Root => app.disk_space.custom = on,
+                Part::Home => app.disk_space.home_custom = on,
+            }
             // The size input row disappears with "all the space"; keep the cursor on the toggle.
-            app.disk_space.cursor = app.disk_space.cursor.min(self::stops(app).len() - 1);
-        }
-        KeyCode::Char(c) if c.is_ascii_digit() && app.disk_space.custom && !matches!(here, Stop::Home(_)) => {
-            if app.disk_space.input.len() < 6 {
-                app.disk_space.input.push(c);
+            if let Some(at) = stops(app).iter().position(|s| *s == Stop::Size(part)) {
+                app.disk_space.cursor = at;
             }
         }
-        KeyCode::Backspace if app.disk_space.custom && !matches!(here, Stop::Home(_)) => {
-            app.disk_space.input.pop();
+        KeyCode::Char(c) if c.is_ascii_digit() && typing(app) => {
+            let part = here.part().expect("typing is on a size row");
+            let field = input_mut(app, part);
+            if field.len() < 6 {
+                field.push(c);
+            }
+        }
+        KeyCode::Backspace if typing(app) => {
+            let part = here.part().expect("typing is on a size row");
+            input_mut(app, part).pop();
         }
         KeyCode::Enter => {
-            if app.disk_space.custom {
-                match root_size(app) {
-                    Ok(n) => app.draft.root_size_gib = Some(n),
-                    Err(_) => return true,
-                }
+            let Ok(root) = chosen_size(app, Part::Root) else { return true };
+            let home = if home_disk(app).is_some() {
+                let Ok(home) = chosen_size(app, Part::Home) else { return true };
+                home
             } else {
-                app.draft.root_size_gib = None;
-            }
+                None
+            };
+            app.draft.root_size_gib = root;
+            app.draft.home_size_gib = home;
             app.next(StepId::Disk);
         }
         KeyCode::Esc => {
@@ -146,7 +236,7 @@ const FIXED: u16 = 3;
 /// The screen can be taller than the area (several candidate disks): draw it whole off-screen, then show the
 /// window that keeps the focused stop in view.
 pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings) {
-    let rows = FIXED + 4 * candidates(app).len() as u16 + 16;
+    let rows = FIXED + 4 * candidates(app).len() as u16 + 22;
     let full = Rect::new(area.x, area.y, area.width, rows.max(area.height));
     let mut scratch = Buffer::empty(full);
     let (start, end) = body(app, full, &mut scratch, theme, s);
@@ -159,6 +249,98 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings)
         for x in area.x..area.x + area.width {
             buf[(x, area.y + dy)] = scratch[(x, area.y + sy)].clone();
         }
+    }
+}
+
+/// What one size group shows: the size the partition gets (`None` when the typed size is not valid).
+struct SizeGroup {
+    /// The row (relative to the area) under the group, for scrolling.
+    bottom: u16,
+    size: Option<u64>,
+}
+
+/// The toggle of `part`, and its input with what is wrong with it when the size is typed. `disk_bytes` is the
+/// space the partition gets with "all the space".
+#[allow(clippy::too_many_arguments)]
+fn size_group(
+    app: &App,
+    area: Rect,
+    buf: &mut Buffer,
+    y: &mut u16,
+    part: Part,
+    disk_bytes: u64,
+    theme: &Theme,
+    s: &Strings,
+) -> SizeGroup {
+    let w = area.width as usize;
+    let (custom_label, input_label) = match part {
+        Part::Root => (s.size_custom, s.size_label),
+        Part::Home => (s.size_home_custom, s.size_home_label),
+    };
+    let here = focused(app);
+    toggle_row(
+        buf,
+        area,
+        *y,
+        theme,
+        &[s.size_all, custom_label],
+        usize::from(custom(app, part)),
+        here == Stop::Size(part),
+    );
+    *y += 1;
+    let mut size = Some(disk_bytes);
+    if custom(app, part) {
+        let input_focus = here == Stop::SizeInput(part);
+        let field = TextInput {
+            label: input_label,
+            value: input(app, part),
+            masked: false,
+            focused: input_focus,
+            label_width: 15,
+        };
+        field.render(Rect::new(area.x, *y, 34.min(area.width), 1), buf, theme);
+        text(buf, area, area.x + 37, *y, w.saturating_sub(37), "GiB", theme.fg(DIM));
+        if input_focus {
+            buf[(area.x, *y)].set_char('▌').set_style(theme.fg(CYAN));
+        }
+        *y += 1;
+        match typed_size(app, part) {
+            Ok(n) => size = Some(n << 30),
+            Err(problem) => {
+                size = None;
+                let msg = match problem {
+                    Some(Problem::RootTooSmall) => Strings::with_n(s.root_too_small, MIN_ROOT_GIB),
+                    Some(Problem::HomeTooSmall) => Strings::with_n(s.root_too_small, MIN_HOME_GIB),
+                    Some(Problem::RootTooLarge | Problem::HomeTooLarge) => {
+                        Strings::with_n(s.root_too_large, max_size(app, part))
+                    }
+                    _ => s.size_empty.to_string(),
+                };
+                let style = if problem.is_some() { theme.fg(DANGER) } else { theme.fg(DIM) };
+                text(buf, area, area.x + 3, *y, w - 3, &msg, style);
+            }
+        }
+        *y += 1;
+    }
+    SizeGroup { bottom: *y - area.y, size }
+}
+
+/// `parts` joined with " · ", broken between parts only (so "/home 3.6 TiB" never splits), drawn dim from `y`.
+fn layout_lines(buf: &mut Buffer, area: Rect, y: &mut u16, parts: Vec<String>, theme: &Theme) {
+    let w = area.width as usize;
+    let mut lines: Vec<String> = Vec::new();
+    for part in parts {
+        match lines.last_mut() {
+            Some(line) if unicode_width::UnicodeWidthStr::width(line.as_str()) + 3 + part.len() <= w - 2 => {
+                line.push_str(" · ");
+                line.push_str(&part);
+            }
+            _ => lines.push(part),
+        }
+    }
+    for line in lines {
+        text(buf, area, area.x + 2, *y, w - 2, &line, theme.fg(DIM));
+        *y += 1;
     }
 }
 
@@ -201,85 +383,59 @@ fn body(app: &App, area: Rect, buf: &mut Buffer, theme: &Theme, s: &Strings) -> 
     }
     section(buf, area, y, s.sizes_section, theme);
     y += 1;
-    let sizes_top = y - area.y;
-    let size_row_has_focus = matches!(stops(app).get(cursor), Some(Stop::Size));
-    toggle_row(
-        buf,
-        area,
-        y,
-        theme,
-        &[s.size_all, s.size_custom],
-        usize::from(app.disk_space.custom),
-        size_row_has_focus,
-    );
-    y += 1;
-    let mut layout_ok = true;
-    let mut root = size_label(sys.size_bytes.saturating_sub(1 << 30));
-    let mut free = None;
-    if app.disk_space.custom {
-        let input_focus = matches!(stops(app).get(cursor), Some(Stop::SizeInput));
-        let input = TextInput {
-            label: s.size_label,
-            value: &app.disk_space.input,
-            masked: false,
-            focused: input_focus,
-            label_width: 12,
-        };
-        input.render(Rect::new(area.x, y, 34.min(area.width), 1), buf, theme);
-        text(buf, area, area.x + 37, y, w.saturating_sub(37), "GiB", theme.fg(DIM));
-        if input_focus {
-            buf[(area.x, y)].set_char('▌').set_style(theme.fg(crate::ui::theme::CYAN));
-        }
-        y += 1;
-        match root_size(app) {
-            Ok(n) => {
-                root = format!("{n} GiB");
-                free = Some(sys.size_bytes.saturating_sub((n + 1) << 30));
-            }
-            Err(problem) => {
-                layout_ok = false;
-                let msg = match problem {
-                    Some(Problem::RootTooSmall) => Strings::with_n(s.root_too_small, MIN_ROOT_GIB),
-                    Some(Problem::RootTooLarge) => {
-                        Strings::with_n(s.root_too_large, (sys.size_bytes >> 30).saturating_sub(2))
-                    }
-                    _ => s.size_empty.to_string(),
-                };
-                let style = if problem.is_some() { theme.fg(DANGER) } else { theme.fg(DIM) };
-                text(buf, area, area.x + 3, y, w - 3, &msg, style);
-            }
-        }
-        y += 1;
+    let home = home_disk(app);
+    // With two disks each size says which disk it is on.
+    let on = |buf: &mut Buffer, y: &mut u16, template: &str, d: &Disk| {
+        text(buf, area, area.x + 2, *y, w - 2, &Strings::with_n(template, title(d)), theme.fg(MUTED));
+        *y += 1;
+    };
+    let root_top = y - area.y;
+    if home.is_some() {
+        on(buf, &mut y, s.size_root_on, sys);
     }
-    // Where the rest of the disk goes: unallocated after a custom size, and /home on its own disk.
-    if layout_ok {
-        let mut parts = vec![format!("/ {root}")];
-        if let Some(free) = free.filter(|f| *f > 0) {
+    let sys_rest = sys.size_bytes.saturating_sub(1 << 30);
+    let root = size_group(app, area, buf, &mut y, Part::Root, sys_rest, theme, s);
+    let mut root_focus = (root_top, root.bottom);
+    let mut home_group = None;
+    if let Some(hd) = home {
+        let top = y - area.y;
+        on(buf, &mut y, s.size_home_on, hd);
+        let g = size_group(app, area, buf, &mut y, Part::Home, hd.size_bytes, theme, s);
+        home_group = Some(((top, g.bottom), g.size));
+    }
+    // Where the rest of each disk goes: unallocated after a custom size.
+    if let Some(root_size) = root.size {
+        let mut parts = vec![format!("/ {}", gib_or_size(app.disk_space.custom, root_size))];
+        let free = sys_rest.saturating_sub(root_size);
+        if app.disk_space.custom && free > 0 {
             parts.push(format!("{} {}", s.space_free, size_label(free)));
-        }
-        if let Some(home) = cands.get(home_index(app).wrapping_sub(1)) {
-            parts.push(format!("/home {}", size_label(home.size_bytes)));
         }
         parts.push("EFI 1 GiB".to_string());
         y += 1;
-        // Break between parts only, so "/home 3.6 TiB" never splits.
-        let mut lines: Vec<String> = Vec::new();
-        for part in parts {
-            match lines.last_mut() {
-                Some(line) if unicode_width::UnicodeWidthStr::width(line.as_str()) + 3 + part.len() <= w - 2 => {
-                    line.push_str(" · ");
-                    line.push_str(&part);
-                }
-                _ => lines.push(part),
-            }
+        layout_lines(buf, area, &mut y, parts, theme);
+        root_focus.1 = y - area.y;
+    }
+    if let (Some(hd), Some((rows, Some(home_size)))) = (home, home_group) {
+        let mut parts = vec![format!("/home {}", gib_or_size(app.disk_space.home_custom, home_size))];
+        let free = hd.size_bytes.saturating_sub(home_size);
+        if app.disk_space.home_custom && free > 0 {
+            parts.push(format!("{} {}", s.space_free, size_label(free)));
         }
-        for line in lines {
-            text(buf, area, area.x + 2, y, w - 2, &line, theme.fg(DIM));
+        if root.size.is_none() {
             y += 1;
         }
+        layout_lines(buf, area, &mut y, parts, theme);
+        home_group = Some(((rows.0, y - area.y), Some(home_size)));
     }
-    if matches!(stops(app).get(cursor), Some(Stop::Size | Stop::SizeInput)) {
-        focus = (sizes_top, y - area.y);
+    match focused(app).part() {
+        Some(Part::Root) => focus = root_focus,
+        Some(Part::Home) => focus = home_group.map_or(focus, |(rows, _)| rows),
+        None => {}
     }
     focus
+}
+
+/// A typed size reads as typed (`200 GiB`); the whole disk in binary units (`1.8 TiB`).
+fn gib_or_size(typed: bool, bytes: u64) -> String {
+    if typed { format!("{} GiB", bytes >> 30) } else { size_label(bytes) }
 }

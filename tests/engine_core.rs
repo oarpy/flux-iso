@@ -3,7 +3,7 @@ mod common;
 use flux_iso::engine::exec::{Cmd, Exec, ExecError, ExecMode, FileBody, Record, SimExec};
 use flux_iso::engine::log::Log;
 use flux_iso::engine::{Ctx, Facts, Progress, Secrets, Step, run, simulate};
-use flux_iso::plan::{Bootloader, Compositor, DiskId, Distro, Filesystem, Plan, SecretsInput};
+use flux_iso::plan::{Bootloader, DiskId, Distro, Filesystem, Plan, SecretsInput};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc::channel;
@@ -30,13 +30,12 @@ fn plan() -> Plan {
         system_disk: DiskId(SYS.into()),
         home_disk: Some(DiskId(HOME.into())),
         root_size_gib: None,
+        home_size_gib: None,
         filesystem: Filesystem::Btrfs,
         encrypt: true,
         bootloader: Bootloader::SystemdBoot,
         hostname: "flux".into(),
         username: "rao".into(),
-        compositor: Compositor::Hyprland,
-        optional_pkgs: vec![],
     }
 }
 
@@ -157,6 +156,18 @@ fn encrypted_btrfs_with_home_disk_runs_in_order() {
     assert!(!t.contains("@home"));
     assert!(!t.contains("hunter2-secret") && !t.contains("luks-passphrase-1"));
     assert!(t.contains("timedatectl set-ntp true"));
+}
+
+#[test]
+fn sized_home_leaves_the_rest_of_its_disk_free() {
+    let mut p = plan();
+    p.home_size_gib = Some(500);
+    let (c, s) = (ctx(p.clone(), true), secrets(&p));
+    let (res, t) = simulate(&c, &s, FixtureRoot.path(), HashMap::new());
+    assert!(res.is_ok(), "{res:?}");
+    assert!(t.contains(&format!("$ sgdisk --new=1:0:+500G --typecode=1:8309 --change-name=1:home {HOME}")), "{t}");
+    // The system disk keeps its own size.
+    assert!(t.contains("--new=2:0:0 --typecode=2:8309 --change-name=2:root"));
 }
 
 #[test]
@@ -512,9 +523,7 @@ const FB: &str = "/usr/share/flux-iso/firstboot";
 const IW_DEV: &str = include_str!("fixtures/iw-dev.txt");
 
 fn flux_plan() -> Plan {
-    let mut p = arch_ext4(Bootloader::SystemdBoot);
-    p.optional_pkgs = vec!["zen-browser-bin".into(), "glab".into()];
-    p
+    arch_ext4(Bootloader::SystemdBoot)
 }
 
 fn flux_ctx(p: &Plan) -> Ctx {
@@ -543,7 +552,7 @@ fn flux_step_prepares_first_boot_and_wifi() {
         "$ install -D -m 0755 /usr/share/flux-iso/firstboot/flux-firstboot /mnt/usr/local/bin/flux-firstboot",
         "$ install -D -m 0644 /usr/share/flux-iso/firstboot/flux-firstboot.service /mnt/etc/systemd/system/flux-firstboot.service",
         "> /mnt/etc/flux-iso/firstboot.env (0644)",
-        "    | FLUX_USER=adrao\n    | FLUX_COMPOSITORS=hyprland\n    | FLUX_OPTIONAL_PKGS=\"zen-browser-bin glab\"\n",
+        "    | FLUX_USER=adrao\n",
         "$ arch-chroot /mnt systemctl enable flux-firstboot.service",
         "> /mnt/etc/NetworkManager/system-connections/HomeNet.nmconnection (0600)",
         "psk=<oculta>",
@@ -551,6 +560,8 @@ fn flux_step_prepares_first_boot_and_wifi() {
     .map(String::from)
     .to_vec();
     in_order(&t, &wanted);
+    // Flux's own installer asks for the compositor and the apps on first boot.
+    assert!(!t.contains("FLUX_COMPOSITORS") && !t.contains("FLUX_OPTIONAL_PKGS"));
     assert!(!t.contains("correct horse battery") && !log.contains("correct horse battery"));
     assert!(!log.contains("does not exist"));
 }

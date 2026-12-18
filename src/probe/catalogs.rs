@@ -1,33 +1,7 @@
-//! Locales, keymaps, time zones and Flux's optional-apps catalog.
+//! Locales, keymaps and time zones.
 
-use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct App {
-    pub name: String,
-    pub label: String,
-    #[serde(default)]
-    pub aur: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct AppCategory {
-    pub id: String,
-    pub label: String,
-    #[serde(rename = "packages")]
-    pub apps: Vec<App>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
-pub struct AppCatalog {
-    pub categories: Vec<AppCategory>,
-}
-
-pub fn apps(json: &str) -> Result<AppCatalog, String> {
-    serde_json::from_str(json).map_err(|e| format!("invalid optional-packages.json: {e}"))
-}
 
 /// First column of every `SUPPORTED` line ending in ` UTF-8`.
 pub fn utf8_locales(supported: &str) -> Vec<String> {
@@ -132,20 +106,5 @@ mod tests {
         assert!(z.contains(&"America/Argentina/Buenos_Aires".to_string()));
         assert!(z.contains(&"UTC".to_string()));
         assert!(z.windows(2).all(|w| w[0] < w[1]));
-    }
-
-    #[test]
-    fn real_catalog() {
-        let c = apps(include_str!("../../tests/fixtures/flux/install/optional-packages.json")).unwrap();
-        assert_eq!(c.categories.len(), 6);
-        assert_eq!(c.categories[0].id, "ai_agents");
-        let cc = c.categories[0].apps.iter().find(|a| a.name == "claude-code").unwrap();
-        assert!(cc.aur);
-        assert!(!c.categories[0].apps.iter().find(|a| a.name == "opencode").unwrap().aur);
-    }
-
-    #[test]
-    fn bad_catalog_is_an_error() {
-        assert!(apps("{}").is_err());
     }
 }

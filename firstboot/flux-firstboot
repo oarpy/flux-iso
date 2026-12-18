@@ -14,10 +14,11 @@ UNIT=flux-firstboot.service
 SELF=/usr/local/bin/flux-firstboot
 INSTALLER_REL=.cache/flux-installer/install/install.sh
 
-FLUX_USER="" FLUX_COMPOSITORS="" FLUX_OPTIONAL_PKGS=""
+FLUX_USER=""
 HOME_DIR=""
 
-# Reads the env file literally: never sourced, never evaluated.
+# Reads the env file literally: never sourced, never evaluated. Only FLUX_USER is read: files written by older
+# ISOs may still name a compositor and apps, but Flux's own installer asks for them now.
 load_env() {
   local line key val
   [ -r "$ENV_FILE" ] || return 0
@@ -33,7 +34,7 @@ load_env() {
       esac
     fi
     case "$key" in
-      FLUX_USER | FLUX_COMPOSITORS | FLUX_OPTIONAL_PKGS) printf -v "$key" '%s' "$val" ;;
+      FLUX_USER) printf -v "$key" '%s' "$val" ;;
     esac
   done <"$ENV_FILE"
 }
@@ -182,8 +183,8 @@ write_result() {
 
 run_flux() { # 0 = installed
   ensure_online || return 1
-  FLUX_COMPOSITORS="$FLUX_COMPOSITORS" FLUX_OPTIONAL_PKGS="$FLUX_OPTIONAL_PKGS" \
-    bash "$HOME_DIR/$INSTALLER_REL" || return 1
+  # Flux's installer asks for the compositor and the apps: never preselect them.
+  env -u FLUX_COMPOSITORS -u FLUX_OPTIONAL_PKGS bash "$HOME_DIR/$INSTALLER_REL" || return 1
   # Exit 0 also happens when the user quits Flux's installer: only its version file proves an install.
   [ -f "$(version_file)" ]
 }

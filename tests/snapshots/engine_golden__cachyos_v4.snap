@@ -80,7 +80,7 @@ $ pacman -Sy --noconfirm --needed cachyos-keyring cachyos-mirrorlist cachyos-v3-
     | [extra]
     | Include = /etc/pacman.d/mirrorlist
 $ pacman -Sy
-$ pacstrap /mnt base linux-cachyos linux-firmware sudo networkmanager nano man-db cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist cachyos-settings mkinitcpio dosfstools btrfs-progs intel-ucode niri sddm cage foot git ttf-iosevka-nerd polkit
+$ pacstrap /mnt base linux-cachyos linux-firmware sudo networkmanager nano man-db cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist cachyos-settings mkinitcpio dosfstools btrfs-progs intel-ucode sddm cage foot git ttf-iosevka-nerd polkit
 > /mnt/etc/pacman.conf (0644)
     | #
     | # /etc/pacman.conf
@@ -173,8 +173,6 @@ $ install -D -m 0755 /usr/share/flux-iso/firstboot/flux-firstboot /mnt/usr/local
 $ install -D -m 0644 /usr/share/flux-iso/firstboot/flux-firstboot.service /mnt/etc/systemd/system/flux-firstboot.service
 > /mnt/etc/flux-iso/firstboot.env (0644)
     | FLUX_USER=adrao
-    | FLUX_COMPOSITORS=niri
-    | FLUX_OPTIONAL_PKGS=""
 $ arch-chroot /mnt systemctl enable flux-firstboot.service
 ? iw dev
 $ install -D -m 0600 /var/log/flux-iso/install.log /mnt/var/log/flux-iso/install.log

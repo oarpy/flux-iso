@@ -5,9 +5,9 @@ use common::keys::press;
 use common::render::render_to_string;
 use flux_iso::i18n::Lang;
 use flux_iso::mode::{Mode, SimReason};
-use flux_iso::plan::{Compositor, StepId};
+use flux_iso::plan::StepId;
 use flux_iso::ui::app::{App, Screen};
-use flux_iso::ui::theme::{DANGER, Depth, Theme, VIOLET};
+use flux_iso::ui::theme::{DANGER, Depth, Theme};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::style::Color;
@@ -28,21 +28,6 @@ fn at_user() -> App {
 fn fill_user(a: &mut App) {
     // The hostname starts as "flux".
     press(a, "bs bs bs bs flux-pc tab adrao tab hunter22 tab hunter22");
-}
-
-fn at_compositor() -> App {
-    let mut a = at_user();
-    fill_user(&mut a);
-    press(&mut a, "enter");
-    assert_eq!(a.screen, Screen::Step(StepId::Compositor));
-    a
-}
-
-fn at_apps() -> App {
-    let mut a = at_compositor();
-    press(&mut a, "enter");
-    assert_eq!(a.screen, Screen::Step(StepId::Apps));
-    a
 }
 
 fn render_size(app: &mut App, w: u16, h: u16) -> String {
@@ -107,7 +92,7 @@ fn invalid_hostname_shows_the_rule_in_danger_and_blocks_enter() {
     assert!(a.draft.hostname.is_none());
     press(&mut a, "bs");
     press(&mut a, "enter");
-    assert_eq!(a.screen, Screen::Step(StepId::Compositor));
+    assert_eq!(a.screen, Screen::Step(StepId::Summary));
 }
 
 #[test]
@@ -155,7 +140,7 @@ fn passwords_are_masked_and_a_mismatch_blocks_enter() {
     assert_eq!(a.secrets.password, "hunter22");
     assert!(!format!("{:?}", a.draft).contains("hunter"));
     press(&mut a, "enter");
-    assert_eq!(a.screen, Screen::Step(StepId::Compositor));
+    assert_eq!(a.screen, Screen::Step(StepId::Summary));
     assert_eq!(a.draft.hostname.as_deref(), Some("flux"));
     assert_eq!(a.draft.username.as_deref(), Some("adrao"));
 }
@@ -167,7 +152,7 @@ fn password_with_space_and_unicode_is_stored_verbatim() {
     assert_eq!(a.secrets.password, "contraseña segura");
     assert_eq!(a.secrets.password_again, "contraseña segura");
     press(&mut a, "enter");
-    assert_eq!(a.screen, Screen::Step(StepId::Compositor));
+    assert_eq!(a.screen, Screen::Step(StepId::Summary));
 }
 
 #[test]
@@ -179,125 +164,15 @@ fn empty_password_blocks_enter() {
     assert!(a.toast.is_some());
 }
 
-// ---- Compositor ----
+// ---- After the user: the summary ----
 
 #[test]
-fn compositor_lists_the_five_with_hyprland_preselected() {
-    let mut a = at_compositor();
-    let out = render(&mut a);
-    let pos: Vec<usize> = Compositor::ALL.iter().map(|c| out.find(c.label()).unwrap()).collect();
-    assert!(pos.windows(2).all(|w| w[0] < w[1]));
-    assert_eq!(a.draft.compositor, Some(Compositor::Hyprland));
-    assert_eq!(out.matches("se instala en el primer arranque").count(), 2);
-    assert_eq!(color_of(&mut a, "se instala en el primer arranque"), Some(rgb(flux_iso::ui::theme::DIM)));
-    insta::assert_snapshot!(out);
-}
-
-#[test]
-fn compositor_choice_is_kept() {
-    let mut a = at_compositor();
-    press(&mut a, "down down enter");
-    assert_eq!(a.draft.compositor, Some(Compositor::Sway));
-    assert_eq!(a.screen, Screen::Step(StepId::Apps));
-    press(&mut a, "esc");
-    assert_eq!(a.screen, Screen::Step(StepId::Compositor));
-    assert_eq!(a.compositor.cursor, 2);
-}
-
-#[test]
-fn compositor_fits_at_80x24() {
-    let mut a = at_compositor();
-    let out = render_size(&mut a, 80, 24);
-    for c in Compositor::ALL {
-        assert!(out.contains(c.label()));
-    }
-    assert_eq!(out.matches("se instala en el primer arranque").count(), 2);
-}
-
-// ---- Apps ----
-
-#[test]
-fn apps_show_categories_in_catalog_order_with_aur_tags() {
-    let mut a = at_apps();
-    let out = render(&mut a);
-    let first = out.find("AI AGENTS").unwrap_or(usize::MAX).min(out.find("AGENTES DE IA").unwrap_or(usize::MAX));
-    assert!(first < usize::MAX);
-    assert!(out.contains("Claude Code"));
-    assert!(out.contains("AUR"));
-    assert!(out.contains("0 elegidas"));
-    assert_eq!(color_of(&mut a, "AI AGENTS").or(color_of(&mut a, "AGENTES DE IA")), Some(rgb(VIOLET)));
-    insta::assert_snapshot!(out);
-}
-
-#[test]
-fn space_toggles_and_the_count_follows() {
-    let mut a = at_apps();
-    press(&mut a, "space");
-    assert!(render(&mut a).contains("1 elegida"));
-    assert_eq!(a.draft.optional_pkgs, vec!["claude-code"]);
-    press(&mut a, "space");
-    assert!(a.draft.optional_pkgs.is_empty());
-}
-
-#[test]
-fn slash_filters_by_label_and_name_and_esc_only_leaves_the_filter() {
-    let mut a = at_apps();
-    press(&mut a, "/ zen");
-    let out = render(&mut a);
-    assert!(out.contains("Zen Browser"));
-    assert!(!out.contains("Claude Code"));
-    assert!(!out.contains("Firefox"));
-    press(&mut a, "esc");
-    assert_eq!(a.screen, Screen::Step(StepId::Apps));
-    press(&mut a, "space");
-    assert_eq!(a.draft.optional_pkgs, vec!["zen-browser-bin"]);
-    // By package name, case-insensitive.
-    let mut b = at_apps();
-    press(&mut b, "/ GITHUB-CLI");
-    assert!(render(&mut b).contains("GitHub CLI"));
-    assert!(!render(&mut b).contains("Zen Browser"));
-    // Backspace on an empty query does nothing, Esc outside the filter goes back.
-    let mut c = at_apps();
-    press(&mut c, "/ bs");
-    assert_eq!(c.screen, Screen::Step(StepId::Apps));
-    press(&mut c, "esc esc");
-    assert_eq!(c.screen, Screen::Step(StepId::Compositor));
-}
-
-#[test]
-fn selection_is_stored_in_catalog_order() {
-    let mut a = at_apps();
-    press(&mut a, "/ zen");
-    press(&mut a, "esc space");
-    press(&mut a, "/ claude-code");
-    press(&mut a, "esc space");
-    assert_eq!(a.draft.optional_pkgs, vec!["claude-code", "zen-browser-bin"]);
-    let out = render(&mut a);
-    assert!(out.contains("2 elegidas"));
-}
-
-#[test]
-fn enter_goes_to_the_summary() {
-    let mut a = at_apps();
+fn user_enter_goes_straight_to_the_summary() {
+    let mut a = at_user();
+    fill_user(&mut a);
     press(&mut a, "enter");
     assert_eq!(a.screen, Screen::Step(StepId::Summary));
-    assert!(a.draft.optional_pkgs.is_empty());
-}
-
-#[test]
-fn apps_the_catalog_no_longer_has_stay_selected() {
-    let mut a = at_apps();
-    a.draft.optional_pkgs = vec!["gone-app".into()];
-    a.go(StepId::Apps);
-    press(&mut a, "space");
-    assert_eq!(a.draft.optional_pkgs, vec!["claude-code", "gone-app"]);
-}
-
-#[test]
-fn apps_fit_at_80x24() {
-    let mut a = at_apps();
-    press(&mut a, "space");
-    let out = render_size(&mut a, 80, 24);
-    assert!(out.contains("Claude Code"));
-    assert!(out.contains("1 elegida"));
+    // Flux's own installer asks for the compositor and the apps on first boot.
+    let out = render(&mut a);
+    assert!(!out.contains("Compositor") && !out.contains("Apps"), "{out}");
 }
