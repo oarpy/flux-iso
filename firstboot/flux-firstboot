@@ -2,6 +2,7 @@
 # Installs Flux on the first boot of a system made by flux-iso.
 #   --boot  (root, from flux-firstboot.service) start a session for the user on tty1
 #   --run   (user, inside that session) run Flux's installer, with retry/later/discard
+#   --fetch (user) move the Flux copy the ISO brought to Flux's latest release
 #   (none)  same as --run, for a user who runs it by hand later
 set -euo pipefail
 
@@ -12,7 +13,9 @@ STATE_FILE="$STATE_DIR/firstboot.state"
 ISSUE_FILE="$ROOT/etc/issue.d/flux-firstboot.issue"
 UNIT=flux-firstboot.service
 SELF=/usr/local/bin/flux-firstboot
-INSTALLER_REL=.cache/flux-installer/install/install.sh
+CLONE_REL=.cache/flux-installer
+INSTALLER_REL=$CLONE_REL/install/install.sh
+RELEASES_URL=https://github.com/oarpy/flux/releases/latest
 
 FLUX_USER=""
 HOME_DIR=""
@@ -181,8 +184,40 @@ write_result() {
   echo "$1" >"$(result_file)"
 }
 
+# The tag of Flux's latest release: where its releases/latest page redirects (no API, so no rate limit).
+latest_release() {
+  local url tag
+  url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' --connect-timeout 15 --retry 2 "$RELEASES_URL" 2>/dev/null)" ||
+    return 1
+  case "$url" in */releases/tag/*) tag="${url##*/releases/tag/}" ;; *) return 1 ;; esac
+  [[ "$tag" =~ ^v[0-9][0-9A-Za-z.+-]*$ ]] || return 1
+  echo "$tag"
+}
+
+# Moves the Flux clone the ISO brought to Flux's latest release. On any failure the clone stays as it is: the
+# version on the ISO gets installed, and Flux updates itself later.
+fetch_release() { # 0 = on the latest release
+  local clone="$HOME_DIR/$CLONE_REL" tag
+  if ! tag="$(latest_release)"; then
+    echo "Flux's latest release was not found: installing the version on the ISO."
+    echo "No se encontro la ultima release de Flux: se instala la version de la ISO."
+    return 1
+  fi
+  if git -C "$clone" fetch --quiet --depth 1 origin "refs/tags/$tag" &&
+    git -C "$clone" reset --quiet --hard FETCH_HEAD; then
+    echo "Flux $tag (latest release / ultima release)"
+    return 0
+  fi
+  echo "Flux $tag could not be downloaded: installing the version on the ISO."
+  echo "No se pudo descargar Flux $tag: se instala la version de la ISO."
+  return 1
+}
+
+FETCHED=0
 run_flux() { # 0 = installed
   ensure_online || return 1
+  # Once per run; tried again on a retry while it has not worked.
+  if [ "$FETCHED" = 0 ] && fetch_release; then FETCHED=1; fi
   # Flux's installer asks for the compositor and the apps: never preselect them.
   env -u FLUX_COMPOSITORS -u FLUX_OPTIONAL_PKGS bash "$HOME_DIR/$INSTALLER_REL" || return 1
   # Exit 0 also happens when the user quits Flux's installer: only its version file proves an install.
@@ -232,9 +267,24 @@ run() { # manual: 1 when run by hand
   done
 }
 
+# For "Install Flux now" on the ISO's final screen, run as the user inside the new system before its first boot.
+fetch() {
+  if [ "$(id -u)" = 0 ]; then
+    echo "flux-firstboot --fetch must not run as root / no debe ejecutarse como root" >&2
+    return 1
+  fi
+  load_env
+  if ! valid_user "$FLUX_USER" || ! find_home "$FLUX_USER"; then
+    echo "Invalid or missing FLUX_USER in /etc/flux-iso/firstboot.env / FLUX_USER invalido" >&2
+    return 1
+  fi
+  fetch_release
+}
+
 case "${1:-}" in
   --boot) boot || true; exit 0 ;;
   --run) run 0 ;;
+  --fetch) fetch ;;
   "") run 1 ;;
-  *) echo "usage: flux-firstboot [--boot|--run]" >&2; exit 2 ;;
+  *) echo "usage: flux-firstboot [--boot|--run|--fetch]" >&2; exit 2 ;;
 esac

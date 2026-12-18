@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 /// Where the Flux step left Flux's installer, in the user's home.
 pub const INSTALLER_REL: &str = ".cache/flux-installer/install/install.sh";
+/// Moves the Flux copy the ISO brought to Flux's latest release (installed in the target by the Flux step).
+pub const FETCH_SCRIPT: &str = "/usr/local/bin/flux-firstboot";
 /// What Flux's installer writes once Flux is installed (the first boot checks the same file).
 pub const VERSION_REL: &str = ".local/state/flux/version";
 const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/bin";
@@ -31,13 +33,10 @@ fn home(root: &Path, user: &str) -> PathBuf {
     root.join("home").join(user)
 }
 
-/// The command line: `arch-chroot` into the target, then `runuser` to the user, with a clean environment.
-///
-/// `FLUX_CHROOT=1` tells Flux's installer that nothing runs yet (services are only enabled, there is no computer
-/// to restart from it) and `FLUX_KERNEL_RELEASE` names the kernel the new system will boot, not the live one.
-pub fn command(target: &Path, user: &str, locale: &str, kernel: Option<&str>, term: &str) -> Vec<String> {
+/// `arch-chroot` into the target, then `runuser` to the user, with a clean environment.
+fn as_user(target: &Path, user: &str, locale: &str, term: &str) -> Vec<String> {
     let home = home(Path::new("/"), user);
-    let mut args: Vec<String> = vec![
+    vec![
         "arch-chroot".into(),
         target.display().to_string(),
         "runuser".into(),
@@ -54,8 +53,25 @@ pub fn command(target: &Path, user: &str, locale: &str, kernel: Option<&str>, te
         format!("TERM={term}"),
         format!("LANG={locale}"),
         format!("PATH={PATH}"),
-        "FLUX_CHROOT=1".into(),
-    ];
+    ]
+}
+
+/// The command line that moves Flux to its latest release before the installer runs. When it fails, the version
+/// on the ISO is installed.
+pub fn fetch_command(target: &Path, user: &str, locale: &str, term: &str) -> Vec<String> {
+    let mut args = as_user(target, user, locale, term);
+    args.extend([FETCH_SCRIPT, "--fetch"].map(String::from));
+    args
+}
+
+/// The command line of Flux's installer, as the user in the target.
+///
+/// `FLUX_CHROOT=1` tells Flux's installer that nothing runs yet (services are only enabled, there is no computer
+/// to restart from it) and `FLUX_KERNEL_RELEASE` names the kernel the new system will boot, not the live one.
+pub fn command(target: &Path, user: &str, locale: &str, kernel: Option<&str>, term: &str) -> Vec<String> {
+    let home = home(Path::new("/"), user);
+    let mut args = as_user(target, user, locale, term);
+    args.push("FLUX_CHROOT=1".into());
     if let Some(k) = kernel {
         args.push(format!("FLUX_KERNEL_RELEASE={k}"));
     }
@@ -103,6 +119,11 @@ fn end_stragglers(target: &Path) {
 /// When the installer could not even run, `pause` is shown and Enter waited for, so its error can be read.
 pub fn run(target: &Path, user: &str, locale: &str, pause: &str) -> bool {
     let term = std::env::var("TERM").unwrap_or_else(|_| "linux".into());
+    // Not fatal: without the latest release, the version on the ISO is installed (it says so on this terminal).
+    let fetch = fetch_command(target, user, locale, &term);
+    if let Err(e) = std::process::Command::new(&fetch[0]).args(&fetch[1..]).status() {
+        eprintln!("flux-iso: {}: {e}", fetch[0]);
+    }
     let args = command(target, user, locale, target_kernel(target).as_deref(), &term);
     let status = std::process::Command::new(&args[0]).args(&args[1..]).status();
     end_stragglers(target);
@@ -140,6 +161,20 @@ mod tests {
         assert_eq!(args[args.len() - 2..], ["bash", "/home/adrao/.cache/flux-installer/install/install.sh"]);
         let without = command(Path::new("/mnt"), "adrao", "en_US.UTF-8", None, "linux");
         assert!(!without.iter().any(|a| a.starts_with("FLUX_KERNEL_RELEASE")), "{without:?}");
+    }
+
+    #[test]
+    fn the_fetch_runs_as_the_user_in_the_target_before_the_installer() {
+        let args = fetch_command(Path::new("/mnt"), "adrao", "es_AR.UTF-8", "foot");
+        assert_eq!(&args[..6], ["arch-chroot", "/mnt", "runuser", "-u", "adrao", "--"]);
+        assert_eq!(&args[6..9], ["env", "-i", "--chdir=/home/adrao"]);
+        for kv in ["HOME=/home/adrao", "USER=adrao", "TERM=foot", "LANG=es_AR.UTF-8"] {
+            assert!(args.iter().any(|a| a == kv), "{kv} missing in {args:?}");
+        }
+        assert_eq!(args[args.len() - 2..], ["/usr/local/bin/flux-firstboot", "--fetch"]);
+        assert!(!args.iter().any(|a| a.starts_with("FLUX_CHROOT")), "{args:?}");
+        let install = command(Path::new("/mnt"), "adrao", "es_AR.UTF-8", None, "foot");
+        assert_eq!(args[..args.len() - 2], install[..args.len() - 2], "same user and environment as the installer");
     }
 
     #[test]

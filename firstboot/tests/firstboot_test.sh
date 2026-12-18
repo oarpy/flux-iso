@@ -62,7 +62,15 @@ S
   stub sudo 'echo "sudo $*" >>"$calls"; "$@"'
   stub nm-online 'echo nm-online >>"$calls"; [ "${NM_FAIL:-0}" = 0 ]'
   stub nmtui 'echo nmtui >>"$calls"; touch "$R.online"'
-  stub curl 'if [ "${OFFLINE_UNTIL_NMTUI:-0}" = 1 ] && [ ! -e "$R.online" ]; then exit 6; fi; exit 0'
+  stub curl '
+case "$*" in
+  *releases/latest*)
+    echo "curl-release $*" >>"$calls"
+    [ "${RELEASE_FAIL:-0}" = 0 ] || exit 22
+    printf %s "${RELEASE_URL-https://github.com/oarpy/flux/releases/tag/v9.9.9}"; exit 0 ;;
+esac
+if [ "${OFFLINE_UNTIL_NMTUI:-0}" = 1 ] && [ ! -e "$R.online" ]; then exit 6; fi; exit 0'
+  stub git 'echo "git $*" >>"$calls"; case " $* " in *" fetch "*) [ "${FETCH_FAIL:-0}" = 0 ] ;; esac'
   stub systemd-run '
 echo "systemd-run $*" >>"$calls"
 q="$QDIR/result"
@@ -317,6 +325,91 @@ mkdir -p "$R/home/ana/.local/state/flux-firstboot"
 mkfifo "$R/$res"
 if timeout 20 bash "$script" --boot >/dev/null 2>&1; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: fifo result hangs or fails boot"; fi
 assert_nofile "fifo state" "$R/$state"
+
+# --- latest release --------------------------------------------------------
+clone_dir() { echo "$R/home/ana/.cache/flux-installer"; }
+line_of() { grep -n -- "$1" "$calls" | head -n1 | cut -d: -f1; }
+
+setup release
+echo >"$R.in"
+run --run
+t="$(calls_text)"
+assert_contains "release: asks GitHub for the latest release" "curl-release" "$t"
+assert_contains "release: fetches its tag" "git -C $(clone_dir) fetch --quiet --depth 1 origin refs/tags/v9.9.9" "$t"
+assert_contains "release: moves the clone to it" "git -C $(clone_dir) reset --quiet --hard FETCH_HEAD" "$t"
+assert_eq "release: fetched before the installer runs" 1 "$([ "$(line_of ' fetch ')" -lt "$(line_of '^install$')" ] && echo 1 || echo 0)"
+assert_contains "release: names it" "v9.9.9" "$(cat "$R.out")"
+assert_eq "release: installed" "done" "$(cat "$R/$res")"
+
+setup norelease
+export RELEASE_FAIL=1
+echo >"$R.in"
+run --run
+unset RELEASE_FAIL
+assert_eq "no release: no git" 0 "$(count '^git ')"
+assert_eq "no release: the ISO's copy is installed" 1 "$(count '^install$')"
+assert_contains "no release: says so" "ISO" "$(cat "$R.out")"
+
+for bad in "https://github.com/oarpy/flux/releases" "https://github.com/oarpy/flux/releases/tag/v1;touch\ x" \
+  "https://github.com/oarpy/flux/releases/tag/main" "https://github.com/oarpy/flux/releases/tag/"; do
+  setup badtag
+  export RELEASE_URL="$bad"
+  echo >"$R.in"
+  run --run
+  unset RELEASE_URL
+  assert_eq "bad redirect $bad: no git" 0 "$(count '^git ')"
+  assert_eq "bad redirect $bad: install ran" 1 "$(count '^install$')"
+done
+
+setup fetchfail
+export FETCH_FAIL=1
+echo >"$R.in"
+run --run
+unset FETCH_FAIL
+assert_eq "fetch fails: no reset" 0 "$(count ' reset ')"
+assert_eq "fetch fails: the ISO's copy is installed" 1 "$(count '^install$')"
+assert_contains "fetch fails: says so" "ISO" "$(cat "$R.out")"
+
+setup retryfetch
+queue install 1 0
+printf 'r\n' >"$R.in"
+run --run
+assert_eq "retry: the release is fetched once" 1 "$(count ' fetch ')"
+
+setup offlinefetch
+export OFFLINE_UNTIL_NMTUI=1
+echo >"$R.in"
+run --run
+unset OFFLINE_UNTIL_NMTUI
+assert_eq "offline: fetched once online" 1 "$([ "$(line_of '^nmtui$')" -lt "$(line_of 'curl-release')" ] && echo 1 || echo 0)"
+
+setup fetchmode
+: >"$R.in"
+run --fetch
+assert_eq "--fetch: exit 0" 0 "$(cat "$R.rc")"
+assert_contains "--fetch: fetches the release" "refs/tags/v9.9.9" "$(calls_text)"
+assert_eq "--fetch: never runs the installer" 0 "$(count '^install$')"
+assert_eq "--fetch: no session" 0 "$(count systemd-run)"
+
+setup fetchmodefail
+export RELEASE_FAIL=1
+: >"$R.in"
+run --fetch
+unset RELEASE_FAIL
+assert_eq "--fetch without a release: exit 1" 1 "$(cat "$R.rc")"
+
+setup fetchroot
+export ID_U=0
+: >"$R.in"
+run --fetch
+unset ID_U
+assert_eq "--fetch as root: exit 1" 1 "$(cat "$R.rc")"
+assert_eq "--fetch as root: no git" 0 "$(count '^git ')"
+
+setup bootnofetch
+queue result "done"
+boot
+assert_eq "--boot (root) never fetches" 0 "$(count '^git ')"
 
 # I2: the unit must not be ordered before the display manager (Flux starts sddm from inside the session)
 assert_not_contains "unit not before DM" "display-manager" "$(grep '^Before=' "$unit")"

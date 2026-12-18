@@ -237,15 +237,22 @@ plan se valida de nuevo al cargarlo y antes de instalar, discos incluidos.
 
 ### Flux en el sistema nuevo
 
-- La ISO trae **Flux fijado a un commit** de `oarpy/flux`: un clon de git en
-  ese commit, con su `.git`, como el que `install.sh` arma en
-  `~/.cache/flux-installer`. El commit está escrito en flux-iso y el build de la
-  ISO falla si el clon no coincide. *(Decisión del diseñador: `oarpy/flux` hoy
-  no tiene tags ni releases. Cuando publique releases con `manifest.json`, la
-  ISO pasa a traer el release.)* El paso 13 lo copia a
-  `~/.cache/flux-installer` del usuario nuevo; el primer arranque corre ese
-  `install.sh`, no uno bajado de internet. Después Flux se actualiza solo, como
-  siempre.
+- La ISO trae **una copia de Flux fijada a un commit** de `oarpy/flux`: un
+  clon de git en ese commit, con su `.git`, como el que `install.sh` arma en
+  `~/.cache/flux-installer`. El commit está escrito en `iso/flux-commit` y el
+  build de la ISO falla si el clon no coincide. El paso 13 lo copia a
+  `~/.cache/flux-installer` del usuario nuevo.
+- **Antes de correr el instalador de Flux, ese clon pasa a la última release**
+  de `oarpy/flux` (`flux-firstboot --fetch`, como el usuario): el tag sale de a
+  dónde redirige `github.com/oarpy/flux/releases/latest` (sin la API, sin
+  límite de pedidos) y se baja con `git fetch --depth 1` + `reset --hard`. Lo
+  hacen los dos caminos: "Instalar Flux ahora" en la pantalla final (en el
+  chroot) y el primer arranque (después de tener red; en un reintento se
+  vuelve a probar mientras no haya funcionado). Si no hay release, el tag no
+  parece una versión (`v<número>...`) o la descarga falla, se instala la copia
+  de la ISO y se avisa en la terminal. Después Flux se actualiza solo, como
+  siempre. Así una ISO vieja instala igual el Flux actual, e `iso/flux-commit`
+  solo hace falta subirlo cuando cambia lo que flux-iso espera del instalador.
 - El catálogo de apps del paso 8 sale del `optional-packages.json` de ese mismo
   commit.
 - **Opciones del instalador de Flux** (SDDM, wallpapers, telemetría): la ISO no
