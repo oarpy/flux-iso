@@ -2,6 +2,7 @@
 source: tests/engine_golden.rs
 expression: arch_root_size()
 ---
+? find /usr/share/flux-iso/flux /usr/share/flux-iso/firstboot -type f -exec sha256sum -- '{}' +
 $ timedatectl set-ntp true
 ? lsblk -nro PARTUUID /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T
 $ wipefs --all --force /dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_S69ENX0T
