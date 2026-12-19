@@ -51,7 +51,7 @@ run() { # run <name> args... ; sets rc, err
   set -e
 }
 
-assert_eq "flux-commit pinned" "1368265c3ab28c181d396af8d9b17842a3968b4c" "$(cat "$repo/iso/flux-commit")"
+assert_eq "flux-commit pinned" "ef7232cc85638739cf7551909ba2c8ab5b707b19" "$(cat "$repo/iso/flux-commit")"
 
 # Happy path.
 run happy --flux-commit "$second"
